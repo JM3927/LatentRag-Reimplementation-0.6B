@@ -26,7 +26,7 @@
 
 ## Qwen3-0.6B port: notes
 
-### Status and To-Do list (as of 2026-11-24)
+### Status and To-Do list (as of 2026-12-03; deadline 2026-12-15)
 
 **Done**
 
@@ -36,10 +36,25 @@
 - [x] Overfit test, resume test, worst-case memory test (longest trajectories, ~7.5 GB peak)
 - [x] Main training run: 3 epochs, 16 h 45 min ([results](#main-training-run-2026-11-23-to-24))
 - [x] CPU retrieval server with the original REST API, recall@3 = 0.983 against exact search ([details](#retrieval-server-ivf-pq-with-exact-re-ranking)); its index is on Hugging Face as `LatentRAG/wiki18_100w_qwen3-embedding-0.6b_ivfpq` (private dataset repo; [setup table](#setting-up-on-another-machine))
+- [x] Trained model shared on Hugging Face (To-Do item 1)
 
-**To do, in order.** Items 1–4 are the evaluation milestone. The rest can be picked up in any order.
+**Schedule.** GPU jobs run one at a time on the training machine (8 GB card); the right-hand column needs no GPU.
 
-1. [x] **Share the trained model.** Uploaded to the private Hugging Face repo `LatentRAG/LatentRAG-Qwen3-0.6B` (1.6 GB): the final model (step 3,798) at the top level and `checkpoint-1300/`, each with everything `evaluate.py` reads (`training_config.yaml`, LLM LoRA `adapter_*`, the three `*_projector.safetensors`, `encoder/` and the tokenizer files). Optimizer state is not included, so these can't be used to resume training. Access: ask to be added to the `LatentRAG` organization on Hugging Face, then `hf auth login` and
+| Dates | GPU job | Other work |
+|---|---|---|
+| Dec 3 | Gate 2 smoke eval (item 4) | Eval script (item 2), baseline configs (item 3) |
+| Dec 3–5 | Explicit control, 3 epochs (item 5), ~13–20 h | Control config |
+| Dec 5–6 | Ablation without decoding loss, 2 epochs (item 6), ~11 h | Teacher row (item 7) |
+| Dec 7–9 | Full eval of every system (item 8) | Results tables |
+| Dec 10 | Latency benchmark (item 9) | — |
+| Dec 11–12 | Buffer: a Gate 2 fallback run, reruns, or the optional full-data run | Start the write-up |
+| Dec 13–15 | — | Write-up and demo (item 11) |
+
+Gate 2 comes first because a failed gate means retraining the main model (~16 h), and the ablation must be compared with whichever main model is final. The control doesn't depend on the gate.
+
+**To do, in order**
+
+1. [x] **Share the trained model.** Uploaded to the private Hugging Face repo `LatentRAG/LatentRAG-Qwen3-0.6B` (1.6 GB): the final model (step 3,798) at the top level and `checkpoint-1300/`, each with everything `evaluate.py` reads (`training_config.yaml`, LLM LoRA `adapter_*`, the three `*_projector.safetensors`, `encoder/` and the tokenizer files). Optimizer state is not included, so these can't be used to resume training. `checkpoint-2500` (needed for the ablation comparison) is only on the training machine. Access: ask to be added to the `LatentRAG` organization on Hugging Face, then `hf auth login` and
    ```bash
    hf download LatentRAG/LatentRAG-Qwen3-0.6B --local-dir data/runs/main
    ```
@@ -54,15 +69,19 @@
    - `evaluate.py` still loads its own frozen reference encoder when it uses the REST retriever (`src/evaluate.py:222`). That encoder is unused in that case and costs ~1.2 GB of GPU; skip loading it when `retriever.base_url` is set.
    - `training_config.yaml` carries `retriever.reference_cache_path` (a training-only setting). Confirm that eval ignores it.
    - Confirm the eval runs under transformers 5.20.2 with `sdpa`. Training needed one fix (`save_safetensors`, see the table below), and eval code paths have not been run yet.
-3. [ ] **Smoke eval**: `checkpoint-1300`, ~200 questions per dataset. The 7 eval files hold ~51k questions; pass `+data.sampling=200` (built into `evaluate.py`: seed-42 shuffle, then the first N per file; the full eval in item 4 uses `+data.sampling=1000`, ~6,125 questions with all 125 of Bamboogle). Do **not** use `checkpoint-600` for this: its alignment top-1 is only 0.14 (vs 0.54 at 1,300 and 0.71 final), so retrieval there is barely trained.
-4. [ ] **Full eval of the final model** on all 7 sets (NQ, TriviaQA, PopQA, HotpotQA, 2Wiki, MuSiQue, Bamboogle), 1,000 sampled questions each (`+data.sampling=1000`; Bamboogle has 125), the same sample for every system. Record EM/F1 per dataset and average retrieval steps in a results table in this README, next to the paper's 3B/7B numbers.
-5. [ ] **Baselines with the same retriever**:
+3. [ ] **Baseline configs, same retriever**:
    - **Direct** (no retrieval): adapt `config/direct_infer_qwen2.5-7b-instruct.yaml`.
    - **Naive RAG** (retrieve top-3 for the question once, then answer): adapt `config/few_shot_rag_qwen2.5-3b-instruct.yaml`.
 
    Both use the server's text mode, so keep `ivfpq.load_encoder=true`. Decide and write down which model they use: `Qwen/Qwen3-0.6B-Base`, which matches the LatentRAG backbone, or `Qwen/Qwen3-0.6B`, the post-trained chat model, which is closer to the paper's Instruct baselines.
-6. [ ] **Efficiency comparison**, the paper's main claim: `src/evaluate_with_step_wise_time.py` for LatentRAG vs the text-based baselines. Report retrieval time separately, since this server's latency (~45 ms per query) differs from the original GPU server's.
-7. [ ] **Clean-machine install check.** `requirements-qwen3.txt` is a `pip freeze` of the working venv, and has not yet been installed from scratch on another machine (see [Setting up on another machine](#setting-up-on-another-machine)). Note any fixes here.
+4. [ ] **Gate 2 smoke eval**: LatentRAG `checkpoint-1300` and the final model, plus Direct and Naive RAG, on 200 questions per dataset. The 7 eval files hold ~51k questions; pass `+data.sampling=200` (built into `evaluate.py`: seed-42 shuffle, then the first N per file). Do **not** use `checkpoint-600`: its alignment top-1 is only 0.14 (vs 0.54 at 1,300 and 0.71 final). **Pass:** LatentRAG beats Naive RAG on average exact match, with at least 35% overlap with the teacher's top-3 passages. **If it fails**, in order: check the logged alignment accuracy curves, raise the alignment weight, freeze the embedder and train only the projector, then try 32 query slots.
+5. [ ] **Explicit control**, the fair head-to-head: `src/train_sft.py` (`SFTModel`) on Qwen3-0.6B-Base, same 20k subset, 3 epochs. New config `config/sftmodel_qwen3-0.6b-base.yaml`, adapted from `config/sftmodel_qwen2.5-0.5b-base.yaml`, plus a one-GPU training script like the LatentRAG one (`RUN_DIR`, resumable). Keep its checkpoints at steps 1,300 and 2,500 as well.
+6. [ ] **Ablation without the decoding loss**: the main config with `custom_training.decode_thought=false custom_training.decode_subquery=false` (both under `custom_training` in `config/latentrag_qwen3-0.6b-base.yaml`), 2 epochs, in its own `RUN_DIR`. Compare its `checkpoint-1300` and `checkpoint-2500` with the main run's checkpoints at the same steps (same seed and data order), to see whether decoding matters early or late.
+7. [ ] **Teacher row**: exact match of Search-R1 7B, read from the released test-set trajectories on the same sampled questions (no GPU).
+8. [ ] **Full eval** on all 7 sets (NQ, TriviaQA, PopQA, HotpotQA, 2Wiki, MuSiQue, Bamboogle), 1,000 sampled questions each (`+data.sampling=1000`; Bamboogle has 125), ~6,125 questions, the same sample for every system: Direct, Naive RAG, the control, LatentRAG (final, `checkpoint-1300`, `checkpoint-2500`), the ablation (1,300 and 2,500), and the teacher row. Record exact match, F1, retrieval success (top-3 contains a gold answer), teacher overlap and average retrieval steps in a results table in this README, next to the paper's 3B/7B numbers.
+9. [ ] **Latency benchmark**, the paper's main claim: `src/evaluate_with_step_wise_time.py`, first 100 questions per dataset, one at a time, split into prefill, thought, query, retrieval and answer. Systems: LatentRAG with and without latent decoding (`+batch_subquery_decoding`), the control and Naive RAG. Report retrieval time separately, since this server's latency (~45 ms per query) differs from the original GPU server's.
+10. [ ] **Clean-machine install check.** `requirements-qwen3.txt` is a `pip freeze` of the working venv, and has not yet been installed from scratch on another machine (see [Setting up on another machine](#setting-up-on-another-machine)). Note any fixes here.
+11. [ ] **Write-up and demo** by Dec 15. Success criteria: **minimum**, LatentRAG beats Naive RAG on average exact match and its thought and query stages take under 20% of the control's time; **target**, within 10% relative exact match of the control with at least 70% lower end-to-end latency; **stretch**, matches or beats the control.
 
 **Optional and known issues**
 
@@ -110,7 +129,7 @@ Tested hardware: one 8 GB consumer GPU (NVIDIA Blackwell, `sm_120`), 32 GB RAM. 
    source .venv/bin/activate
    uv pip install -r requirements-qwen3.txt
    ```
-   `torch==2.10.0` from PyPI is the CUDA 12.8 build (needed for RTX 50-series / `sm_120`). This exact command hasn't been run on a fresh machine yet (To-Do item 7).
+   `torch==2.10.0` from PyPI is the CUDA 12.8 build (needed for RTX 50-series / `sm_120`). This exact command hasn't been run on a fresh machine yet (To-Do item 10).
 3. **Per session:** `source env.fish` (fish) or `source env.sh` (bash/zsh).
 4. **Data.** `data/` is gitignored. It can be a plain folder or a symlink to a folder elsewhere (e.g. on a bigger disk), which keeps the big files out of the repo. The models (Qwen3-0.6B-Base and Qwen3-Embedding-0.6B, ~2.5 GB) download from Hugging Face on first use.
 
