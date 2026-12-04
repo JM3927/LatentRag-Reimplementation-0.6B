@@ -201,7 +201,9 @@ def main(config: DictConfig):
     model.eval()
     
     # set reference encoder for retriever
-    if config.retriever.retriever_tag != 'none':
+    # Qwen3 port: a REST retriever encodes text on the server, so a local copy would only
+    # take ~1.2 GB of GPU (RESTRetriever.set_encoder ignores it)
+    if config.retriever.retriever_tag != 'none' and not isinstance(retriever, RESTRetriever):
         if config.model.model_class in ('LatentRAG') and config.retriever.get("share_encoder", False):
             reference_encoder = encoder
         else:

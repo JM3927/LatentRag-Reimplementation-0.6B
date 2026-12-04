@@ -44,6 +44,9 @@ class Direct_Infer(nn.Module):
         self.max_gen_tokens = max_gen_tokens
         self.use_vllm = use_vllm
         self.config = config
+        # Qwen3 port: model.enable_thinking=false turns off Qwen3's thinking mode; unset = template default
+        self.chat_template_kwargs = ({} if config.model.get('enable_thinking', None) is None
+                                     else {'enable_thinking': bool(config.model.enable_thinking)})
         self.prompt = ("Answer the question based on your own knowledge. Only give me the answer and do not output any other words. "
                        "Question: {question}\n")
             
@@ -119,7 +122,7 @@ class Direct_Infer(nn.Module):
         if self.use_chat_template:
             all_prompts = self.tokenizer.apply_chat_template(
                 [[{"role": "user", "content": p}] for p in all_prompts], 
-                add_generation_prompt=True, tokenize=False)
+                add_generation_prompt=True, tokenize=False, **self.chat_template_kwargs)
         
         if self.use_vllm:
             all_responses, metadata = self._text_generation_vllm(

@@ -48,6 +48,9 @@ class Few_Shot_RAG(nn.Module):
         self.use_vllm = use_vllm
         self.qa_answer_prefix = 'The answer is:'
         self.config = config
+        # Qwen3 port: model.enable_thinking=false turns off Qwen3's thinking mode; unset = template default
+        self.chat_template_kwargs = ({} if config.model.get('enable_thinking', None) is None
+                                     else {'enable_thinking': bool(config.model.enable_thinking)})
 
         self.few_shot_samples = few_shot_samples if few_shot_samples is not None else []
         # self.few_shot_samples = self.few_shot_samples[:20]  # use only at most first 20 samples for few-shot learning
@@ -58,9 +61,8 @@ class Few_Shot_RAG(nn.Module):
             default_system_prompt = self.tokenizer.apply_chat_template( # used later to remove the default system prompt in Llama
                 [{"role": "system", "content": ""}],
                 add_generation_prompt=False,
-                tokenize=True,
-                add_special_tokens=False,
-            )
+                tokenize=True, return_dict=False,  # transformers 5 returns a BatchEncoding by default
+                add_special_tokens=False, **self.chat_template_kwargs)
             self.len_llm_default_system_prompt = len(default_system_prompt)
         else:
             self.common_prompt_token_ids = self._prepare_common_prompt_token_ids()
@@ -124,9 +126,8 @@ class Few_Shot_RAG(nn.Module):
         prompt_token_ids = self.tokenizer.apply_chat_template(
             chat_data,
             add_generation_prompt=False,
-            tokenize=True,
-            add_special_tokens=False,
-        )
+            tokenize=True, return_dict=False,  # transformers 5 returns a BatchEncoding by default
+            add_special_tokens=False, **self.chat_template_kwargs)
         
         return prompt_token_ids
     
@@ -149,8 +150,7 @@ class Few_Shot_RAG(nn.Module):
             chat_data,
             add_generation_prompt=True,
             tokenize=False,
-            add_special_tokens=False,
-        )
+            add_special_tokens=False, **self.chat_template_kwargs)
         input_text += assistant_prompt
 
         return input_text

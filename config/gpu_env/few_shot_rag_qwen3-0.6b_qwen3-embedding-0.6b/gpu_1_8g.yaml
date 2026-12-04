@@ -1,0 +1,11 @@
+# One 8 GB GPU, shared with the retrieval server: plain transformers generation, no vLLM
+num_gpus: 1
+
+vllm:
+  use_vllm: false
+  qa_model_gpu_memory_utilization: 0  # not used
+  qa_model_max_model_len: 0  # not used
+  qa_model_max_num_seqs: 0  # not used
+
+data:
+  batch_size: 8   # prompts carry a one-shot example and 3 passages
