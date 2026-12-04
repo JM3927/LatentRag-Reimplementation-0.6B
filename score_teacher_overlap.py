@@ -34,12 +34,18 @@ def ids(steps):
     return [str(c["chunk_id"]) for step in steps for c in step]
 
 
-rows = {}
+by_dataset = {}
 for f in files:
     m = re.search(r"_bs-?\d+(?:_use_vllm)?_(\w+?)_(test|dev)\.jsonl$", os.path.basename(f))
-    if not m:
-        continue
-    name, split = m.group(1), m.group(2)
+    if m:
+        by_dataset.setdefault((m.group(1), m.group(2)), []).append(f)
+dupes = {k: v for k, v in by_dataset.items() if len(v) > 1}
+if dupes:
+    raise SystemExit("more than one eval file per dataset; pass --sampling N to pick one run:\n"
+                     + "\n".join(os.path.basename(f) for v in dupes.values() for f in v))
+
+rows = {}
+for (name, split), (f,) in by_dataset.items():
     ours = json.load(open(f))
     with open(os.path.join(args.teacher_dir, name, split, TEACHER)) as fh:
         teacher = {r["query_id"]: r for r in json.load(fh)["results"]}
