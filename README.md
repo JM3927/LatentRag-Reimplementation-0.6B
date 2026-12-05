@@ -39,6 +39,7 @@
 - [x] Trained model shared on Hugging Face (To-Do item 1)
 - [x] Eval script, Direct and Naive RAG baselines, teacher row, teacher-overlap scorer (items 2, 3, 7)
 - [x] Explicit control trained (item 5) and decoding-loss ablation trained (item 6), 2026-12-03/04
+- [x] **Full eval of all 10 configurations** (item 8): LatentRAG 0.349 average EM vs the control's 0.374 at ~4.5× the speed ([results](#full-evaluation-2026-12-04))
 - [x] **Gate 2 passed** (item 4): LatentRAG final 0.358 average EM vs Naive RAG 0.157, teacher overlap 0.494 ([results](#gate-2-smoke-eval-2026-12-03))
 
 **Schedule.** GPU jobs run one at a time on the training machine (8 GB card); the right-hand column needs no GPU.
@@ -81,8 +82,8 @@ Gate 2 comes first because a failed gate means retraining the main model (~16 h)
 5. [x] **Explicit control** (trained 2026-12-03 in `data/runs/control`: 3,798 steps in 6 h 09 min; held-out loss lowest at step 2,200 (0.118), then ~0.130 through epoch 3 while train loss fell to ~0.045, i.e. mild overfitting in epoch 3; token accuracy 0.961. Kept: final model, `checkpoint-1300`, `checkpoint-2500`), the fair head-to-head: `src/train_sft.py` (`SFTModel`) on Qwen3-0.6B-Base, same 20k subset, 3 epochs. Config `config/sftmodel_qwen3-0.6b-base.yaml` (adapted from `config/sftmodel_qwen2.5-0.5b-base.yaml`; max length 3,000 like LatentRAG instead of the official 5,000, which keeps the same 20,499 trajectories), script `scripts/training/train_sftmodel_qwen3-0.6b-base_qwen3-embedding-0.6b.sh` (`RUN_DIR`, resumable; resume tested). Worst-case memory 5.9 GB. Keep its checkpoints at steps 1,300 and 2,500 as well.
 6. [x] **Ablation without the decoding loss** (trained 2026-12-03/04 in `data/runs/ablation-nodecode`, stopped after `checkpoint-2500` as described below; 5 h 10 min. Held-out alignment top-1 vs the main run: 0.189 vs 0.537 at step 1,400, 0.455 vs 0.641 at step 2,400; answer-generation loss about the same. Without decoding, alignment learns much more slowly. Kept: `checkpoint-1300`, `checkpoint-2500`): the main config with `custom_training.decode_thought=false custom_training.decode_subquery=false` (both under `custom_training` in `config/latentrag_qwen3-0.6b-base.yaml`), in its own `RUN_DIR`. **Keep the main run's 3 epochs and stop the run once `checkpoint-2500` is written** (same GPU time as 2 epochs). Don't train for 2 epochs or set `max_steps`: no `lr_scheduler_type` is set, so the learning rate decays linearly to zero over the run's total steps. A 2-epoch run would be at ~0.51e-4 at step 1,300 (main run: ~0.68e-4) and fully decayed by 2,500 (main run: ~0.35e-4), which would mix the schedule into the comparison. Compare its `checkpoint-1300` and `checkpoint-2500` with the main run's checkpoints at the same steps (same seed, data order and learning rate), to see whether decoding matters early or late.
 7. [x] **Teacher row**: `python teacher_row.py --sampling 1000` (or 200) gives the Search-R1 7B teacher's EM, F1, search success and steps on exactly the questions `++data.sampling=N` selects, from the released test-set trajectories. On the 1,000 sample: 0.434 average EM (Bamboogle 0.384, matching the paper).
-8. [ ] **Full eval** on all 7 sets (NQ, TriviaQA, PopQA, HotpotQA, 2Wiki, MuSiQue, Bamboogle), 1,000 sampled questions each (`+data.sampling=1000`; Bamboogle has 125), ~6,125 questions, the same sample for every system: Direct, Naive RAG, the control, LatentRAG (final, `checkpoint-1300`, `checkpoint-2500`), the ablation (1,300 and 2,500), and the teacher row. Record exact match, F1, retrieval success (top-3 contains a gold answer), teacher overlap (`python score_teacher_overlap.py <evaluation_output> --sampling 1000`; always pass `--sampling`, see the known issues below) and average retrieval steps in a results table in this README, next to the paper's 3B/7B numbers.
-9. [ ] **Latency benchmark**, the paper's main claim: `src/evaluate_with_step_wise_time.py`, first 100 questions per dataset, one at a time, split into prefill, thought, query, retrieval and answer. Systems: LatentRAG with and without latent decoding (`+batch_subquery_decoding`), the control and Naive RAG. Report retrieval time separately, since this server's latency (~45 ms per query) differs from the original GPU server's.
+8. [x] **Full eval** (done 2026-12-04, [results](#full-evaluation-2026-12-04); still to add: the paper's 3B/7B numbers for context) on all 7 sets (NQ, TriviaQA, PopQA, HotpotQA, 2Wiki, MuSiQue, Bamboogle), 1,000 sampled questions each (`+data.sampling=1000`; Bamboogle has 125), ~6,125 questions, the same sample for every system: Direct, Naive RAG, the control, LatentRAG (final, `checkpoint-1300`, `checkpoint-2500`), the ablation (1,300 and 2,500), and the teacher row. Record exact match, F1, retrieval success (top-3 contains a gold answer), teacher overlap (`python score_teacher_overlap.py <evaluation_output> --sampling 1000`; always pass `--sampling`, see the known issues below) and average retrieval steps in a results table in this README, next to the paper's 3B/7B numbers.
+9. [ ] **Latency benchmark** (running 2026-12-04: `data/runs/latency.sh`; each eval script takes `LATENCY=1` to switch to `src/evaluate_with_step_wise_time.py`, writing to `evaluation_with_step_wise_time_output/`; LatentRAG's latent decoding is `BATCH_LATENT_DECODING=true`), the paper's main claim: `src/evaluate_with_step_wise_time.py`, first 100 questions per dataset, one at a time, split into prefill, thought, query, retrieval and answer. Systems: LatentRAG with and without latent decoding (`+batch_subquery_decoding`), the control and Naive RAG. Report retrieval time separately, since this server's latency (~45 ms per query) differs from the original GPU server's.
 10. [ ] **Clean-machine install check.** `requirements-qwen3.txt` is a `pip freeze` of the working venv, and has not yet been installed from scratch on another machine (see [Setting up on another machine](#setting-up-on-another-machine)). Note any fixes here.
 11. [ ] **Write-up and demo** by Dec 15. Success criteria: **minimum**, LatentRAG beats Naive RAG on average exact match and its thought and query stages take under 20% of the control's time; **target**, within 10% relative exact match of the control with at least 70% lower end-to-end latency; **stretch**, matches or beats the control.
 
@@ -117,7 +118,7 @@ Gate 2 comes first because a failed gate means retraining the main model (~16 h)
 | `src/model/direct_infer.py`, `src/model/few_shot_rag.py` | Optional `model.enable_thinking` passed to the chat template (Qwen3 thinks by default); `return_dict=False` where the prompt is tokenized, because transformers 5 returns a `BatchEncoding` |
 | `src/train_sft.py`, `src/dataset_sft.py` | Same `RUN_DIR` resume support as `src/train.py`; `data.min_seq_length` applied |
 | `config/direct_infer_qwen3-0.6b.yaml`, `config/few_shot_rag_qwen3-0.6b.yaml`, `config/sftmodel_qwen3-0.6b-base.yaml`, their `config/gpu_env/*/gpu_1_8g.yaml` | New: baselines and explicit control on Qwen3-0.6B for one 8 GB GPU |
-| `scripts/evaluation/eval_latentrag_qwen3-0.6b-base.sh`, `scripts/evaluation/eval_baseline_qwen3-0.6b.sh`, `scripts/training/train_sftmodel_qwen3-0.6b-base_qwen3-embedding-0.6b.sh` | New: eval of LatentRAG runs/checkpoints and of the baselines against the IVF-PQ server; control training |
+| `scripts/evaluation/eval_latentrag_qwen3-0.6b-base.sh`, `scripts/evaluation/eval_sftmodel_qwen3-0.6b-base.sh`, `scripts/evaluation/eval_baseline_qwen3-0.6b.sh`, `scripts/training/train_sftmodel_qwen3-0.6b-base_qwen3-embedding-0.6b.sh` | New: eval of LatentRAG and control runs/checkpoints and of the baselines against the IVF-PQ server (`LATENCY=1` for the step-wise latency benchmark); control training |
 | `teacher_row.py`, `score_teacher_overlap.py` | New: teacher scores on the sampled questions; teacher overlap for any eval output |
 | `env.fish`, `env.sh`, `requirements-qwen3.txt` | New: per-session environment (venv, `PYTHONPATH`, offline wandb) for fish or bash/zsh; exact package versions |
 
@@ -233,6 +234,50 @@ The final model and `checkpoint-1300` (~1 epoch) are on Hugging Face as `LatentR
 | Direct, Qwen3-0.6B | 0.033 | 0.121 | 0.098 | — | — |
 
 **Pass:** LatentRAG beats Naive RAG and its overlap is above 0.35. The one-epoch checkpoint would have failed on overlap (0.257); most of the gain came in epochs 2–3. Direct's answers are often full sentences (median 13 words on NQ), which costs it exact-match points; cover EM is the fairer floor. Per-dataset numbers are in each run's `evaluation_output/`.
+
+### Full evaluation (2026-12-04)
+
+1,000 sampled questions per dataset (Bamboogle 125; ~6,125 in all), `++data.sampling=1000`, the same questions for every system, through the IVF-PQ server. Macro averages over the 7 datasets. Teacher overlap = share of the teacher's retrieved passages the system also retrieves (`score_teacher_overlap.py --sampling 1000`). Seconds per question are from these runs (LatentRAG and the control one question at a time); the latency benchmark (item 9) gives the per-stage breakdown.
+
+| System | EM | F1 | Search success | Teacher overlap | Retrieval steps | s / question |
+|---|---|---|---|---|---|---|
+| Teacher, Search-R1 7B (`teacher_row.py`) | 0.434 | 0.515 | 0.611 | — | 2.42 | — |
+| **Control (explicit), final** | **0.374** | **0.450** | **0.580** | 0.749 | 2.34 | 1.81 |
+| **LatentRAG-0.6B, final** | **0.349** | 0.416 | 0.546 | 0.478 | 2.54 | **0.40** |
+| LatentRAG, step 2,500 | 0.321 | 0.389 | 0.523 | 0.427 | 2.31 | 0.36 |
+| LatentRAG, step 1,300 | 0.243 | 0.300 | 0.389 | 0.252 | 3.10 | 0.46 |
+| Ablation (no decoding loss), step 2,500 | 0.177 | 0.221 | 0.262 | 0.113 | 2.89 | 0.43 |
+| Ablation (no decoding loss), step 1,300 | 0.086 | 0.126 | 0.058 | 0.000 | 3.95 | 0.54 |
+| Control, step 2,500 | 0.364 | 0.441 | 0.573 | 0.744 | 2.27 | 1.80 |
+| Control, step 1,300 | 0.363 | 0.439 | 0.576 | 0.748 | 2.40 | 1.92 |
+| Naive RAG, Qwen3-0.6B | 0.156 | 0.216 | 0.443 | — | 1.00 | (batched) |
+| Direct, Qwen3-0.6B | 0.032 | 0.096 | — | — | 0 | (batched) |
+
+Exact match per dataset:
+
+| System | NQ | TriviaQA | PopQA | HotpotQA | 2Wiki | MuSiQue | Bamboogle |
+|---|---|---|---|---|---|---|---|
+| Teacher, Search-R1 7B | 0.446 | 0.624 | 0.496 | 0.430 | 0.456 | 0.203 | 0.384 |
+| Control, final | 0.392 | 0.523 | 0.460 | 0.363 | 0.417 | 0.156 | 0.304 |
+| LatentRAG, final | 0.376 | 0.512 | 0.440 | 0.377 | 0.385 | 0.129 | 0.224 |
+| LatentRAG, step 2,500 | 0.344 | 0.474 | 0.438 | 0.350 | 0.331 | 0.094 | 0.216 |
+| LatentRAG, step 1,300 | 0.273 | 0.325 | 0.346 | 0.264 | 0.284 | 0.050 | 0.160 |
+| Ablation, step 2,500 | 0.187 | 0.279 | 0.195 | 0.175 | 0.249 | 0.028 | 0.128 |
+| Ablation, step 1,300 | 0.055 | 0.068 | 0.079 | 0.105 | 0.259 | 0.006 | 0.032 |
+| Control, step 2,500 | 0.389 | 0.518 | 0.458 | 0.343 | 0.396 | 0.147 | 0.296 |
+| Control, step 1,300 | 0.382 | 0.515 | 0.463 | 0.353 | 0.387 | 0.150 | 0.288 |
+| Naive RAG | 0.179 | 0.333 | 0.354 | 0.099 | 0.059 | 0.022 | 0.048 |
+| Direct | 0.009 | 0.016 | 0.013 | 0.061 | 0.124 | 0.000 | 0.000 |
+
+Findings:
+
+- **LatentRAG reaches 93% of the control's exact match (0.349 vs 0.374, 6.7% relative) at about 4.5× its speed (0.40 vs 1.81 s per question, 78% lower).** That meets the minimum success criterion (beat Naive RAG) and, provisionally, the target (within 10% relative EM, at least 70% lower latency); item 9 measures latency properly. LatentRAG beats the control on HotpotQA and trails most on Bamboogle and MuSiQue.
+- **The decoding loss is essential at 0.6B.** Without it, EM at step 2,500 falls from 0.321 to 0.177. At step 1,300 retrieval barely works (search success 0.058, teacher overlap 0.000) and the model keeps searching to its 4-step limit.
+- **Learning speed differs.** The control is at 0.363 after one epoch and gains only 0.011 more; LatentRAG climbs 0.243 → 0.321 → 0.349, so its third epoch still helps despite the rising held-out answer loss.
+- **Different evidence.** The control's text queries retrieve 75% of the teacher's passages, LatentRAG's latent queries 48%, yet LatentRAG's accuracy is close.
+- Naive RAG and Direct ran batched (8 and 32 questions), so their seconds per question are not comparable; item 9 times them one at a time.
+
+Per-dataset files: `data/runs/*/evaluation_output/`; summary: `data/runs/full_eval_summary.json`.
 
 ### Retrieval server: IVF-PQ with exact re-ranking
 

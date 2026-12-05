@@ -8,7 +8,7 @@
 #   bash scripts/evaluation/eval_latentrag_qwen3-0.6b-base.sh data/runs/main/checkpoint-1300 ++data.sampling=200
 #
 # LatentRAG sends subquery embeddings, so the server can run with ivfpq.load_encoder=false.
-# Results go to RUN_OR_CHECKPOINT_DIR/evaluation_output/ (one JSON per eval file; existing files are skipped).
+# Results go to RUN_OR_CHECKPOINT_DIR/evaluation_output/ (LATENCY=1: evaluation_with_step_wise_time_output/) (one JSON per eval file; existing files are skipped).
 # Env: RETRIEVER_URL (default http://127.0.0.1:8001), EVAL_FILES (Python-style list).
 set -e
 cd "$(dirname "$0")/../.."
@@ -24,15 +24,20 @@ LORA_PATH="$(realpath "$1")"; shift
 
 EVAL_FILES="${EVAL_FILES:-['nq/test.jsonl', 'triviaqa/test.jsonl', 'popqa/test.jsonl', 'hotpotqa/dev.jsonl', '2wikimultihopqa/dev.jsonl', 'musique/dev.jsonl', 'bamboogle/test.jsonl']}"
 RETRIEVER_URL="${RETRIEVER_URL:-http://127.0.0.1:8001}"
-BATCH_LATENT_DECODING=false  # true: also decode latent thoughts/subqueries to text (slower)
+BATCH_LATENT_DECODING="${BATCH_LATENT_DECODING:-false}"  # true: also decode latent thoughts/subqueries to text (slower)
 
-python src/evaluate.py \
+# LATENCY=1: step-wise latency benchmark (src/evaluate_with_step_wise_time.py, one question at a
+# time, per-stage times) into a separate *_with_step_wise_time_output folder
+EVAL_PY="src/evaluate.py"; OUT="evaluation_output"
+if [ "${LATENCY:-0}" = 1 ]; then EVAL_PY="src/evaluate_with_step_wise_time.py"; OUT="evaluation_with_step_wise_time_output"; fi
+
+python "$EVAL_PY" \
   --config-path "$LORA_PATH" \
   --config-name training_config \
   hydra.run.dir=. hydra.output_subdir=null \
   "data.data_path='$(pwd)/data/qa_data'" \
   "data.eval_files=$EVAL_FILES" \
-  "++data.save_path='$LORA_PATH/evaluation_output'" \
+  "++data.save_path='$LORA_PATH/$OUT'" \
   "model.lora.lora_name_or_path='$LORA_PATH'" \
   "model.projector_path='$LORA_PATH'" \
   "model.self_thought_projector_path='$LORA_PATH'" \

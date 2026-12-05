@@ -9,7 +9,7 @@
 #
 # Naive RAG retrieves the top 3 passages for the question once, in text mode, so the
 # retrieval server must run with its query encoder (ivfpq.load_encoder=true, the default).
-# Results go to data/runs/baselines/<config>/evaluation_output/ (existing files are skipped).
+# Results go to data/runs/baselines/<config>/evaluation_output/ (LATENCY=1: evaluation_with_step_wise_time_output/) (existing files are skipped).
 # Env: RETRIEVER_URL (default http://127.0.0.1:8001), EVAL_FILES (Python-style list).
 set -e
 cd "$(dirname "$0")/../.."
@@ -35,13 +35,18 @@ shift
 
 EVAL_FILES="${EVAL_FILES:-['nq/test.jsonl', 'triviaqa/test.jsonl', 'popqa/test.jsonl', 'hotpotqa/dev.jsonl', '2wikimultihopqa/dev.jsonl', 'musique/dev.jsonl', 'bamboogle/test.jsonl']}"
 
-python src/evaluate.py \
+# LATENCY=1: step-wise latency benchmark (src/evaluate_with_step_wise_time.py, one question at a
+# time, per-stage times) into a separate *_with_step_wise_time_output folder
+EVAL_PY="src/evaluate.py"; OUT="evaluation_output"
+if [ "${LATENCY:-0}" = 1 ]; then EVAL_PY="src/evaluate_with_step_wise_time.py"; OUT="evaluation_with_step_wise_time_output"; fi
+
+python "$EVAL_PY" \
   --config-path "$(pwd)/config" \
   --config-name "$MODEL_CONFIG" \
   hydra.run.dir=. hydra.output_subdir=null \
   "++data.data_path='$(pwd)/data/qa_data'" \
   "++data.eval_files=$EVAL_FILES" \
-  "++data.save_path='$(pwd)/data/runs/baselines/$MODEL_CONFIG/evaluation_output'" \
+  "++data.save_path='$(pwd)/data/runs/baselines/$MODEL_CONFIG/$OUT'" \
   gpu_env="$GPU_ENV" \
   "${RETRIEVER_ARGS[@]}" \
   training.overwrite_output_dir=false \
