@@ -300,7 +300,7 @@ Total per dataset (s / question):
 | Control | 1.347 | 1.606 | 1.191 | 2.023 | 2.251 | 2.424 | 1.664 |
 | Naive RAG | 0.212 | 0.186 | 0.179 | 0.228 | 0.193 | 0.188 | 0.177 |
 
-- **Thought + query stages: 0.179 s for LatentRAG vs 1.559 s for the control (11.5%).** Writing out its reasoning is 81% of the control's total time; LatentRAG replaces it with single forward passes over the latent slots.
+- **Thought + query stages: 0.179 s for LatentRAG vs 1.559 s for the control (11.5%).** Writing out its thoughts and queries is 87% of the control's total time; LatentRAG replaces it with single forward passes over the latent slots.
 - **End to end: 77.8% lower (4.5× faster).** With the full-eval accuracy (93% of the control's EM), this meets the design doc's *target* criterion: within 10% relative EM and at least 70% lower latency, with thought+query under 20% of the control's.
 - **Retrieval** (0.05–0.12 s) is small for every system, so CPU search does not distort the comparison. LatentRAG's retrieval time is a little lower than the control's because it sends an embedding and skips server-side query encoding.
 - **Latent decoding** (reading thoughts and queries back as text, for inspection only) adds 0.55 s and is still about half the control's total.
