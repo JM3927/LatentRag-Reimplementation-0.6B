@@ -381,11 +381,16 @@ class Few_Shot_RAG(nn.Module):
         prefill_total_time = prefill_end_time - prefill_start_time
 
         answer_generation_start_time = time.perf_counter()
+        # Qwen3 port fix: the prefill pass already predicted the answer's first token (end_token), and
+        # _text_generation_with_kv_cache returns only the tokens after its input (and overwrites
+        # end_token with the last one), so keep it and prepend it to the answer
+        first_token = end_token
         response, past_key_values, metadata, end_token = self._text_generation_with_kv_cache(
             prompt=end_token, 
             past_key_values=past_key_values, 
             max_gen_tokens=self.max_gen_tokens,
             stop_token_ids=self.stop_token_ids)
+        response = first_token + response
         answer_generation_end_time = time.perf_counter()
         answer_generation_total_time = answer_generation_end_time - answer_generation_start_time
 

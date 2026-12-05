@@ -39,6 +39,7 @@
 - [x] Trained model shared on Hugging Face (To-Do item 1)
 - [x] Eval script, Direct and Naive RAG baselines, teacher row, teacher-overlap scorer (items 2, 3, 7)
 - [x] Explicit control trained (item 5) and decoding-loss ablation trained (item 6), 2026-12-03/04
+- [x] **Latency benchmark** (item 9): LatentRAG's thought and query stages take 11.5% of the control's time; end to end 77.8% lower (0.40 vs 1.79 s) ([results](#latency-benchmark-2026-12-04))
 - [x] **Full eval of all 10 configurations** (item 8): LatentRAG 0.349 average EM vs the control's 0.374 at ~4.5× the speed ([results](#full-evaluation-2026-12-04))
 - [x] **Gate 2 passed** (item 4): LatentRAG final 0.358 average EM vs Naive RAG 0.157, teacher overlap 0.494 ([results](#gate-2-smoke-eval-2026-12-03))
 
@@ -83,9 +84,9 @@ Gate 2 comes first because a failed gate means retraining the main model (~16 h)
 6. [x] **Ablation without the decoding loss** (trained 2026-12-03/04 in `data/runs/ablation-nodecode`, stopped after `checkpoint-2500` as described below; 5 h 10 min. Held-out alignment top-1 vs the main run: 0.189 vs 0.537 at step 1,400, 0.455 vs 0.641 at step 2,400; answer-generation loss about the same. Without decoding, alignment learns much more slowly. Kept: `checkpoint-1300`, `checkpoint-2500`): the main config with `custom_training.decode_thought=false custom_training.decode_subquery=false` (both under `custom_training` in `config/latentrag_qwen3-0.6b-base.yaml`), in its own `RUN_DIR`. **Keep the main run's 3 epochs and stop the run once `checkpoint-2500` is written** (same GPU time as 2 epochs). Don't train for 2 epochs or set `max_steps`: no `lr_scheduler_type` is set, so the learning rate decays linearly to zero over the run's total steps. A 2-epoch run would be at ~0.51e-4 at step 1,300 (main run: ~0.68e-4) and fully decayed by 2,500 (main run: ~0.35e-4), which would mix the schedule into the comparison. Compare its `checkpoint-1300` and `checkpoint-2500` with the main run's checkpoints at the same steps (same seed, data order and learning rate), to see whether decoding matters early or late.
 7. [x] **Teacher row**: `python teacher_row.py --sampling 1000` (or 200) gives the Search-R1 7B teacher's EM, F1, search success and steps on exactly the questions `++data.sampling=N` selects, from the released test-set trajectories. On the 1,000 sample: 0.434 average EM (Bamboogle 0.384, matching the paper).
 8. [x] **Full eval** (done 2026-12-04, [results](#full-evaluation-2026-12-04); still to add: the paper's 3B/7B numbers for context) on all 7 sets (NQ, TriviaQA, PopQA, HotpotQA, 2Wiki, MuSiQue, Bamboogle), 1,000 sampled questions each (`+data.sampling=1000`; Bamboogle has 125), ~6,125 questions, the same sample for every system: Direct, Naive RAG, the control, LatentRAG (final, `checkpoint-1300`, `checkpoint-2500`), the ablation (1,300 and 2,500), and the teacher row. Record exact match, F1, retrieval success (top-3 contains a gold answer), teacher overlap (`python score_teacher_overlap.py <evaluation_output> --sampling 1000`; always pass `--sampling`, see the known issues below) and average retrieval steps in a results table in this README, next to the paper's 3B/7B numbers.
-9. [ ] **Latency benchmark** (running 2026-12-04: `data/runs/latency.sh`; each eval script takes `LATENCY=1` to switch to `src/evaluate_with_step_wise_time.py`, writing to `evaluation_with_step_wise_time_output/`; LatentRAG's latent decoding is `BATCH_LATENT_DECODING=true`), the paper's main claim: `src/evaluate_with_step_wise_time.py`, first 100 questions per dataset, one at a time, split into prefill, thought, query, retrieval and answer. Systems: LatentRAG with and without latent decoding (`+batch_subquery_decoding`), the control and Naive RAG. Report retrieval time separately, since this server's latency (~45 ms per query) differs from the original GPU server's.
+9. [x] **Latency benchmark** (done 2026-12-04, [results](#latency-benchmark-2026-12-04); script `data/runs/latency.sh`; `data/runs/latency.sh`; each eval script takes `LATENCY=1` to switch to `src/evaluate_with_step_wise_time.py`, writing to `evaluation_with_step_wise_time_output/`; LatentRAG's latent decoding is `BATCH_LATENT_DECODING=true`), the paper's main claim: `src/evaluate_with_step_wise_time.py`, first 100 questions per dataset, one at a time, split into prefill, thought, query, retrieval and answer. Systems: LatentRAG with and without latent decoding (`+batch_subquery_decoding`), the control and Naive RAG. Report retrieval time separately, since this server's latency (~45 ms per query) differs from the original GPU server's.
 10. [ ] **Clean-machine install check.** `requirements-qwen3.txt` is a `pip freeze` of the working venv, and has not yet been installed from scratch on another machine (see [Setting up on another machine](#setting-up-on-another-machine)). Note any fixes here.
-11. [ ] **Write-up and demo** by Dec 15. Success criteria: **minimum**, LatentRAG beats Naive RAG on average exact match and its thought and query stages take under 20% of the control's time; **target**, within 10% relative exact match of the control with at least 70% lower end-to-end latency; **stretch**, matches or beats the control.
+11. [ ] **Write-up and demo** by Dec 15. Status against the success criteria: minimum and target both met (EM within 6.7% relative of the control; thought+query time 11.5% of the control's; end-to-end latency 77.8% lower); stretch (match the control) not met. Success criteria: **minimum**, LatentRAG beats Naive RAG on average exact match and its thought and query stages take under 20% of the control's time; **target**, within 10% relative exact match of the control with at least 70% lower end-to-end latency; **stretch**, matches or beats the control.
 
 **Optional and known issues**
 
@@ -115,7 +116,7 @@ Gate 2 comes first because a failed gate means retraining the main model (~16 h)
 | `src/retriever/ivfpq_retriever.py`, `src/launch_retriever_server_ivfpq.py`, `config/retriever_server_ivfpq.yaml`, `scripts/launch_retriever_server/launch_qwen3-embedding-0.6b_ivfpq.sh` | New: retrieval server on the IVF-PQ index with exact re-ranking; same REST API as the original server (below) |
 | `check_retriever_recall.py` | New: recall@3 of that server against exact brute-force search |
 | `src/evaluate.py`, `src/evaluate_with_step_wise_time.py` | Skip loading a local frozen reference encoder when the retriever is the REST server (it encodes server-side; the local copy cost ~1.2 GB of GPU) |
-| `src/model/direct_infer.py`, `src/model/few_shot_rag.py` | Optional `model.enable_thinking` passed to the chat template (Qwen3 thinks by default); `return_dict=False` where the prompt is tokenized, because transformers 5 returns a `BatchEncoding` |
+| `src/model/direct_infer.py`, `src/model/few_shot_rag.py` | Optional `model.enable_thinking` passed to the chat template (Qwen3 thinks by default); `return_dict=False` where the prompt is tokenized, because transformers 5 returns a `BatchEncoding`; `Few_Shot_RAG.generate_with_step_wise_time` no longer drops the answer's first token (bug in the original) |
 | `src/train_sft.py`, `src/dataset_sft.py` | Same `RUN_DIR` resume support as `src/train.py`; `data.min_seq_length` applied |
 | `config/direct_infer_qwen3-0.6b.yaml`, `config/few_shot_rag_qwen3-0.6b.yaml`, `config/sftmodel_qwen3-0.6b-base.yaml`, their `config/gpu_env/*/gpu_1_8g.yaml` | New: baselines and explicit control on Qwen3-0.6B for one 8 GB GPU |
 | `scripts/evaluation/eval_latentrag_qwen3-0.6b-base.sh`, `scripts/evaluation/eval_sftmodel_qwen3-0.6b-base.sh`, `scripts/evaluation/eval_baseline_qwen3-0.6b.sh`, `scripts/training/train_sftmodel_qwen3-0.6b-base_qwen3-embedding-0.6b.sh` | New: eval of LatentRAG and control runs/checkpoints and of the baselines against the IVF-PQ server (`LATENCY=1` for the step-wise latency benchmark); control training |
@@ -278,6 +279,34 @@ Findings:
 - Naive RAG and Direct ran batched (8 and 32 questions), so their seconds per question are not comparable; item 9 times them one at a time.
 
 Per-dataset files: `data/runs/*/evaluation_output/`; summary: `data/runs/full_eval_summary.json`.
+
+### Latency benchmark (2026-12-04)
+
+`src/evaluate_with_step_wise_time.py` (eval scripts with `LATENCY=1`): 100 sampled questions per dataset (Bamboogle 100 of 125), **one question at a time**, nothing else on the GPU, through the IVF-PQ server. Seconds per question, macro-averaged over the 7 datasets. EM is on this 100-question sample only (noisier than the full eval).
+
+| System | Prompt (prefill) | Thoughts | Queries | Retrieval | Answer | Decode latents | **Total** | EM |
+|---|---|---|---|---|---|---|---|---|
+| **LatentRAG-0.6B** | 0.056 | 0.114 | 0.065 | 0.097 | 0.058 | — | **0.397** | 0.373 |
+| LatentRAG + latent decoding (`BATCH_LATENT_DECODING=true`) | 0.056 | 0.115 | 0.066 | 0.091 | 0.058 | 0.553 | 0.947 | 0.373 |
+| **Control (explicit)** | 0.053 | **1.261** | **0.298** | 0.116 | 0.053 | — | **1.787** | 0.409 |
+| Naive RAG | 0.079 | — | — | 0.045 | 0.068 | — | 0.195 | 0.163 |
+
+Total per dataset (s / question):
+
+| System | NQ | TriviaQA | PopQA | HotpotQA | 2Wiki | MuSiQue | Bamboogle |
+|---|---|---|---|---|---|---|---|
+| LatentRAG | 0.309 | 0.331 | 0.313 | 0.425 | 0.476 | 0.495 | 0.427 |
+| LatentRAG + latent decoding | 0.732 | 0.968 | 0.703 | 1.009 | 1.060 | 1.184 | 0.971 |
+| Control | 1.347 | 1.606 | 1.191 | 2.023 | 2.251 | 2.424 | 1.664 |
+| Naive RAG | 0.212 | 0.186 | 0.179 | 0.228 | 0.193 | 0.188 | 0.177 |
+
+- **Thought + query stages: 0.179 s for LatentRAG vs 1.559 s for the control (11.5%).** Writing out its reasoning is 81% of the control's total time; LatentRAG replaces it with single forward passes over the latent slots.
+- **End to end: 77.8% lower (4.5× faster).** With the full-eval accuracy (93% of the control's EM), this meets the design doc's *target* criterion: within 10% relative EM and at least 70% lower latency, with thought+query under 20% of the control's.
+- **Retrieval** (0.05–0.12 s) is small for every system, so CPU search does not distort the comparison. LatentRAG's retrieval time is a little lower than the control's because it sends an embedding and skips server-side query encoding.
+- **Latent decoding** (reading thoughts and queries back as text, for inspection only) adds 0.55 s and is still about half the control's total.
+- **Bug fixed in the authors' code:** the step-wise path of Naive RAG (`Few_Shot_RAG.generate_with_step_wise_time`) dropped the first token of every answer ("Brown." for "James Brown."), giving 0.011 EM. Its prefill pass predicts the first token, and `_text_generation_with_kv_cache` returns only the tokens after its input. Fixed by keeping that token; EM on the same 100 questions now matches the accuracy path exactly (0.163). Timing was unaffected.
+
+Summary: `data/runs/latency_summary.json`.
 
 ### Retrieval server: IVF-PQ with exact re-ranking
 
