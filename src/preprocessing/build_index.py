@@ -1,11 +1,9 @@
 import os
-import glob
-import re
 import argparse
 import jsonlines
 from tqdm import tqdm
-import faiss
-import psutil, os
+import faiss  # noqa: F401  (kept: import order before torch)
+import psutil
 import gc
 import numpy as np
 from omegaconf import OmegaConf

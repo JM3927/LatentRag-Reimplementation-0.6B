@@ -1,17 +1,13 @@
 # modified from Search-R1
 # https://github.com/PeterGriffinJin/Search-R1/blob/e23b87911693e5b174fc4d2d6bfd21f99137b5fc/search_r1/search/retrieval_server.py
 
-import os
-import glob
-import re
 from dataclasses import dataclass
-from typing import List, Dict, Optional, Union
+from typing import List, Optional
 import logging
 import time
 import requests
 # from pydantic import BaseModel
 
-from retriever.encoder import Encoder
 
 logger = logging.getLogger(__name__)
 

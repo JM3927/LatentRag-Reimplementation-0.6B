@@ -1,28 +1,21 @@
 import os
 from typing import Optional
-import psutil
-from omegaconf import DictConfig, OmegaConf, open_dict
+from omegaconf import OmegaConf, open_dict
 import wandb
 
 import torch
 from transformers.trainer import Trainer, TrainerCallback, TRAINING_ARGS_NAME
-from transformers.integrations import WandbCallback
-from transformers.integrations.integration_utils import rewrite_logs
 from transformers.trainer_pt_utils import distributed_concat
 import torch.distributed as dist
 from transformers.utils import (
     is_accelerate_available,
-    is_apex_available,
 )
 if is_accelerate_available():
     from accelerate.utils import DistributedType
-from deepspeed.runtime.zero.partition_parameters import GatheredParameters
-from safetensors.torch import save_file, load_file
 from functools import partial
 from torch.utils.data import DataLoader, RandomSampler, SequentialSampler
 from transformers.trainer_utils import seed_worker
 
-from model.latentrag import LatentRAG, TrainingOutput
 
 import logging
 logger = logging.getLogger(__name__)

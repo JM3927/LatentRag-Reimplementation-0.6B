@@ -2,7 +2,6 @@ import os
 import logging
 import hydra
 from omegaconf import DictConfig, OmegaConf
-from omegaconf import open_dict
 import json
 import numpy as np
 from collections import OrderedDict
@@ -177,15 +176,15 @@ def main(config: DictConfig):
         if config.data.get('sampling', -1) > 0:
             file_prefix += f"_sampled_{config.data.sampling}"
         if config.get('batch_subquery_decoding', False):
-            file_prefix += f"_batch_subquery_decoding"
+            file_prefix += "_batch_subquery_decoding"
         batch_size = config.data.batch_size
         file_prefix += f"_bs{batch_size}"
         if config.vllm.get('use_vllm', False):
-            file_prefix += f"_use_vllm"
+            file_prefix += "_use_vllm"
         if config.data.get('filter_em_correct', False):
-            file_prefix += f"_filter_em_correct"
+            file_prefix += "_filter_em_correct"
         if config.data.get('filter_em_incorrect', False):
-            file_prefix += f"_filter_em_incorrect"
+            file_prefix += "_filter_em_incorrect"
         save_filename = file_prefix + '_' + eval_filepath.replace('/', '_')
         # for debug
         if os.getenv("DEBUG_MODE", "false").lower() == "true":
@@ -211,7 +210,7 @@ def main(config: DictConfig):
     if model_cls is None:
         raise NotImplementedError(f"Model {config.model.model_class} is not implemented.")
     model = model_cls.load(config)
-    if config.model.model_class in ('LatentRAG'):
+    if config.model.model_class == 'LatentRAG':
         encoder_use_lora = config.retriever.get("encoder_lora", {}).get("use_lora", False)
         encoder = Encoder.load(config, trainable=False, use_lora=encoder_use_lora, custom_encoder=True)
         model.set_encoder(encoder)
@@ -219,7 +218,7 @@ def main(config: DictConfig):
     
     # set reference encoder for retriever
     if config.retriever.retriever_tag != 'none':
-        if config.model.model_class in ('LatentRAG') and config.retriever.get("share_encoder", False):
+        if config.model.model_class == 'LatentRAG' and config.retriever.get("share_encoder", False):
             reference_encoder = encoder
         else:
             reference_encoder = Encoder.load(config, trainable=False, use_lora=False)

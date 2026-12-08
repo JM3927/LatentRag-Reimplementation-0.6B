@@ -156,7 +156,7 @@ def main(config: DictConfig):
         if getattr(config.retriever, 'neg_k', None):
             param_tag += f'_negk_{config.retriever.neg_k}'
         if getattr(config.data, 'exclude_chunk_text', False):
-            param_tag += f'_exclude_chunk_text'
+            param_tag += '_exclude_chunk_text'
         save_filename = f'{param_tag}_reasoning_steps.json'
         # for debug
         if os.getenv("DEBUG_MODE", "false").lower() == "true":

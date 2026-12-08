@@ -6,8 +6,6 @@ from torch.utils.data import Dataset
 from transformers.data.data_collator import pad_without_fast_tokenizer_warning
 from tqdm import tqdm
 import random
-from itertools import accumulate
-from copy import deepcopy
 import jsonlines
 import gc
 

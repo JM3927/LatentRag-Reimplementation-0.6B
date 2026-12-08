@@ -4,7 +4,6 @@ import torch
 import json
 import re
 
-from llm_tools.vllm_offline import VLLMOffline
 from llm_tools.safe_loader import AutoTokenizerSafeLoader
 from vllm import LLM, SamplingParams
 

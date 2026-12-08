@@ -2,9 +2,7 @@ import os
 import json
 import argparse
 import spacy
-from spacy.util import is_package, get_package_path
 import subprocess
-import importlib.util
 
 import logging
 logger = logging.getLogger(__name__)

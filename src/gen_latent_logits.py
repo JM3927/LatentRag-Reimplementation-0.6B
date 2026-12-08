@@ -2,24 +2,15 @@ import os
 import logging
 import hydra
 from omegaconf import DictConfig, OmegaConf
-from omegaconf import open_dict
 import json
-import numpy as np
-from collections import OrderedDict
 from tqdm import tqdm
 from transformers import set_seed
 from datasets import load_dataset
-from copy import deepcopy
-from dataclasses import asdict
 import time
-from bert_score import score
-from rouge_score import rouge_scorer
-from nltk.translate.bleu_score import sentence_bleu, SmoothingFunction
 
 from model.latentrag import LatentRAG
 from model.infer_inputs_outputs import IterationRecord
 from retriever.encoder import Encoder
-from utils import calculate_em_score, calculate_f1_score, calculate_search_success_score, flatten_list
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +34,7 @@ def rollout(data, model, config):
         reference_force_answer = data['force_answer'],
     )
     
-    if config.model.model_class in ("LatentRAG"):
+    if config.model.model_class == 'LatentRAG':
         latent_thought_logits_info, latent_subquery_logits_info = model.get_latent_logits(inputs)
     else:
         raise NotImplementedError(f"Model class {config.model.model_class} is not implemented for teacher forcing evaluation.")
@@ -76,9 +67,9 @@ def main(config: DictConfig):
         if config.data.get('sampling', -1) > 0:
             file_prefix += f"_SAMPLED_{config.data.sampling}"
         if config.data.get('filter_em_correct', False):
-            file_prefix += f"_FILTER_EM_CORRECT"
+            file_prefix += "_FILTER_EM_CORRECT"
         if config.data.get('filter_em_incorrect', False):
-            file_prefix += f"_FILTER_EM_INCORRECT"
+            file_prefix += "_FILTER_EM_INCORRECT"
         save_filename = os.path.basename(eval_filepath)
         save_filename = file_prefix + '_' + save_filename
         # for debug
@@ -97,7 +88,7 @@ def main(config: DictConfig):
     if model_cls is None:
         raise NotImplementedError(f"Model {config.model.model_class} is not implemented.")
     model = model_cls.load(config)
-    if config.model.model_class in ('LatentRAG'):
+    if config.model.model_class == 'LatentRAG':
         encoder_use_lora = config.retriever.get("encoder_lora", {}).get("use_lora", False)
         encoder = Encoder.load(config, trainable=False, use_lora=encoder_use_lora, custom_encoder=True)
         model.set_encoder(encoder)

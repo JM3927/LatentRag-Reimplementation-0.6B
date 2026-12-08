@@ -5,7 +5,7 @@ import time
 import torch
 import torch.nn as nn
 from copy import deepcopy
-from typing import Dict, Optional, List
+from typing import List
 from transformers import PreTrainedTokenizer
 from transformers import StoppingCriteriaList, StoppingCriteria
 

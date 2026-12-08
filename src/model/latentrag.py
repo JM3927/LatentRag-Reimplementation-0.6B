@@ -1,10 +1,9 @@
 import os
 import re
-from dataclasses import dataclass, field
-from typing import Dict, Optional, Union, List, Tuple, Any
+from dataclasses import dataclass
+from typing import Dict, Optional, List, Any
 import numpy as np
 import time
-import random
 from omegaconf import DictConfig
 from contextlib import nullcontext
 
@@ -20,7 +19,6 @@ from safetensors.torch import save_file
 from model.infer_inputs_outputs import IterationRecord
 from llm_tools.safe_loader import (
     AutoModelForCausalLMSafeLoader,
-    AutoModelSafeLoader, 
     AutoTokenizerSafeLoader, 
     AutoConfigSafeLoader, 
     LoraConfigSafeLoader
@@ -1756,7 +1754,7 @@ class LatentRAG(nn.Module):
         if save_safetensors:
             save_file(adapter_state_dict, os.path.join(output_dir, "llm_projector.safetensors"))
         else:
-            torch.save(adapter_state_dict, os.path.join(output_dir, f'llm_projector.bin'))
+            torch.save(adapter_state_dict, os.path.join(output_dir, 'llm_projector.bin'))
 
         # save llm_self_thought_projector
         if self.llm_self_thought_projector is not None:
@@ -1765,7 +1763,7 @@ class LatentRAG(nn.Module):
             if save_safetensors:
                 save_file(llm_self_thought_projector_state_dict, os.path.join(output_dir, "llm_self_thought_projector.safetensors"))
             else:
-                torch.save(llm_self_thought_projector_state_dict, os.path.join(output_dir, f'llm_self_thought_projector.bin'))
+                torch.save(llm_self_thought_projector_state_dict, os.path.join(output_dir, 'llm_self_thought_projector.bin'))
             
         # save llm_self_subquery_projector
         if self.llm_self_subquery_projector is not None:
@@ -1774,4 +1772,4 @@ class LatentRAG(nn.Module):
             if save_safetensors:
                 save_file(llm_self_subquery_projector_state_dict, os.path.join(output_dir, "llm_self_subquery_projector.safetensors"))
             else:
-                torch.save(llm_self_subquery_projector_state_dict, os.path.join(output_dir, f'llm_self_subquery_projector.bin'))
+                torch.save(llm_self_subquery_projector_state_dict, os.path.join(output_dir, 'llm_self_subquery_projector.bin'))

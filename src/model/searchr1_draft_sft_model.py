@@ -1,13 +1,6 @@
-import os
-import re
-from dataclasses import dataclass, field
-from typing import Dict, Optional, Union, List, Tuple, Any
-import numpy as np
-import time
-import random
+from dataclasses import dataclass
+from typing import Dict, Optional, Any
 from omegaconf import DictConfig
-from contextlib import nullcontext
-from copy import deepcopy
 
 import torch
 from torch import nn, Tensor
@@ -16,18 +9,14 @@ from transformers import PreTrainedModel
 from transformers import PreTrainedTokenizerBase
 from transformers.file_utils import ModelOutput
 from peft import LoraConfig, TaskType, get_peft_model, PeftModel
-from safetensors.torch import save_file
 
 from llm_tools.vllm_offline import VLLMOffline
-from model.infer_inputs_outputs import IterationRecord
 from llm_tools.safe_loader import (
     AutoModelForCausalLMSafeLoader,
-    AutoModelSafeLoader, 
     AutoTokenizerSafeLoader, 
     AutoConfigSafeLoader, 
     LoraConfigSafeLoader
 )
-from utils import load_model_weights, count_parameters
 
 import logging
 logger = logging.getLogger(__name__)
@@ -181,8 +170,7 @@ class SearchR1DraftSFTModel(nn.Module):
         # TODO: for debug
         if total_loss.isnan() or total_loss.isinf():
             logger.error(f"total loss: {total_loss.item()}, gen_loss: {gen_loss.item()}")
-            logger.error(f"gen_num_elements: {gen_num_elements}, gen_num_elements_without_spec_tokens: {gen_num_elements_without_spec_tokens}")
-            logger.error(f"avg_gen_num_elements: {avg_gen_num_elements}, avg_gen_num_elements_without_spec_tokens: {avg_gen_num_elements_without_spec_tokens}")
+            logger.error(f"gen_num_elements: {gen_num_elements}, avg_gen_num_elements: {avg_gen_num_elements}")
             raise ValueError(f"Total loss is NaN or Inf: {total_loss.item()}")
 
         return TrainingOutput(

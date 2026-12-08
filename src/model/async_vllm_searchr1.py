@@ -5,14 +5,13 @@ import time
 import torch
 import torch.nn as nn
 from copy import deepcopy
-from typing import Dict, Optional, List
+from typing import List
 from transformers import PreTrainedTokenizer
-from transformers import StoppingCriteriaList, StoppingCriteria
-import asyncio
+from transformers import StoppingCriteria
 
 from llm_tools.vllm_offline_async import VLLMOfflineAsync
 from model.infer_inputs_outputs import IterationRecord
-from llm_tools.safe_loader import AutoModelForCausalLMSafeLoader, AutoTokenizerSafeLoader
+from llm_tools.safe_loader import AutoTokenizerSafeLoader
 
 logger = logging.getLogger(__name__)
 

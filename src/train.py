@@ -1,7 +1,6 @@
 import logging
 import os
 import json
-import gc
 import hydra
 from omegaconf import DictConfig, OmegaConf, open_dict
 from datetime import datetime
@@ -72,13 +71,13 @@ def main(config: DictConfig):
     param_tag += f"_ls{getattr(config.custom_training, 'label_smoothing', 0.0)}"
     param_tag += f"_{config.model.projector_type}"
     
-    if config.model.model_class in ("LatentRAG"): 
+    if config.model.model_class == 'LatentRAG': 
         encoder_trainable =  config.retriever.get("encoder_trainable", False)
         encoder_use_lora = config.retriever.get("encoder_lora", {}).get("use_lora", False)
         share_encoder = config.retriever.get("share_encoder", False)
-        param_tag += f"_encoder_trainable" if encoder_trainable else ""
-        param_tag += f"_encoder_lora" if encoder_use_lora else ""
-        param_tag += f"_share_encoder" if share_encoder else ""
+        param_tag += "_encoder_trainable" if encoder_trainable else ""
+        param_tag += "_encoder_lora" if encoder_use_lora else ""
+        param_tag += "_share_encoder" if share_encoder else ""
     
     if config.retriever.get("custom_encoder_name_or_path", None):
         param_tag += "_custom_encoder"
@@ -103,19 +102,19 @@ def main(config: DictConfig):
     additional_param_tag += f"_mlw{mse_loss_weight}_nlw{nce_loss_weight}"
     
     load_lora = getattr(config.model.lora, 'lora_name_or_path', None)
-    additional_param_tag += f"_load_lora" if load_lora is not None else ""
+    additional_param_tag += "_load_lora" if load_lora is not None else ""
     
     load_projector = getattr(config.model, 'projector_path', None)
-    additional_param_tag += f"_load_projector" if load_projector is not None else ""
+    additional_param_tag += "_load_projector" if load_projector is not None else ""
     
     decode_subquery = getattr(config.custom_training, 'decode_subquery', False)
-    additional_param_tag += f"_decode_subquery" if decode_subquery else ""
+    additional_param_tag += "_decode_subquery" if decode_subquery else ""
     
     decode_thought = getattr(config.custom_training, 'decode_thought', False)
-    additional_param_tag += f"_decode_thought" if decode_thought else ""
+    additional_param_tag += "_decode_thought" if decode_thought else ""
     
     llm_only_query_embedding = getattr(config.model, 'llm_only_query_embedding', False)
-    additional_param_tag += f"_llm_only_query_embedding" if llm_only_query_embedding else ""
+    additional_param_tag += "_llm_only_query_embedding" if llm_only_query_embedding else ""
     
     training_args.output_dir = os.path.join(
         training_args.output_dir, 
@@ -172,14 +171,14 @@ def main(config: DictConfig):
     logger.info(f"Model dtype: {next(model.parameters()).dtype}, device: {next(model.parameters()).device}")
     tokenizer = model.get_tokenizer()
 
-    if config.model.model_class in ("LatentRAG"): 
+    if config.model.model_class == 'LatentRAG': 
         encoder_trainable =  config.retriever.get("encoder_trainable", False)
         encoder_use_lora = config.retriever.get("encoder_lora", {}).get("use_lora", False)
         encoder = Encoder.build(config, trainable=encoder_trainable, use_lora=encoder_use_lora, custom_encoder=True)
         model.set_encoder(encoder)
     
     reference_cache_path = config.retriever.get("reference_cache_path", None)
-    if config.model.model_class in ("LatentRAG") and config.retriever.get("share_encoder", False):
+    if config.model.model_class == 'LatentRAG' and config.retriever.get("share_encoder", False):
         reference_encoder = encoder
     elif reference_cache_path:
         # Qwen3-0.6B port: targets come from build_reference_cache.py, so the frozen

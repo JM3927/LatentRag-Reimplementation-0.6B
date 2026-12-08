@@ -1,10 +1,6 @@
 import argparse
 import os
 from datasets import load_dataset
-from huggingface_hub import hf_hub_download
-import requests
-import pandas as pd
-from io import StringIO
 import jsonlines
 from transformers import AutoTokenizer
 from tqdm import tqdm

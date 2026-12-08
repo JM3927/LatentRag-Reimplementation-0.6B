@@ -3,21 +3,13 @@ import logging
 import hydra
 from omegaconf import DictConfig, OmegaConf
 import json
-import numpy as np
-from collections import OrderedDict
 from tqdm import tqdm
-from transformers import set_seed
-from datasets import load_dataset
-from copy import deepcopy
 from dataclasses import asdict
-import time
 
-from model.infer_inputs_outputs import IterationRecord
 from retriever.encoder import Encoder
 # from retriever.faiss_retriever_gpu import FaissRetriever, EmptyRetriever
 from retriever.torch_retriever_gpu import TorchRetriever, EmptyRetriever
 from retriever.rest_retriever import RESTRetriever
-from utils import calculate_em_score, calculate_cover_em_score, calculate_f1_score, calculate_search_success_score, flatten_list, unflatten_list
 
 logger = logging.getLogger(__name__)
 
