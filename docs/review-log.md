@@ -48,7 +48,7 @@ Round 1 found about 30 issues. Round 2 (one code reviewer, one documentation rev
 
 ## Round 4
 
-2 finders: one on round 3's fixes, one reviewing the whole branch as a pull request, looking for anything that would make the next GPU run fail or change without warning. 2 evaluators. 10 findings: 7 valid, 3 partial. All minor; none affects the reported numbers. Fixed in the commit after `5d08e9a`.
+2 finders: one on round 3's fixes, one reviewing the whole branch as a pull request, looking for anything that would make the next GPU run fail or change without warning. 2 evaluators. 10 findings: 7 valid, 3 partial. All minor; none affects the reported numbers. Fixed in `682c908`.
 
 | ID | Finding | Verdict | Severity | What was done |
 |---|---|---|---|---|
