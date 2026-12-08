@@ -4,7 +4,9 @@
 # Rerunning with the same RUN_DIR resumes from its latest checkpoint.
 set -e
 cd "$(dirname "$0")/../.."
-export PYTHONPATH=$PYTHONPATH:$(pwd)/src
+# a relative RUN_DIR is relative to the repo root (wherever you run this from)
+case "$RUN_DIR" in ""|/*) ;; *) RUN_DIR="$(pwd)/$RUN_DIR"; export RUN_DIR ;; esac
+PYTHONPATH="${PYTHONPATH:+$PYTHONPATH:}$(pwd)/src"; export PYTHONPATH
 export WANDB_PROJECT="latentrag"
 export WANDB_MODE="${WANDB_MODE:-offline}"
 # 8 GB GPU: reduce fragmentation (variable-length batches)
@@ -25,7 +27,7 @@ TRAIN_FILES="['nq/train/${DATA_TAG}_${RETRIEVER_CONFIG}_maxturns_4_topk_3_negk_1
 
 torchrun --rdzv-endpoint 127.0.0.1:12346 \
   --nnodes 1 --nproc_per_node 1 src/train.py \
-  --config-path $(pwd)/config \
+  --config-path "$(pwd)/config" \
   --config-name ${MODEL_CONFIG} \
   "+data.data_tag='${DATA_TAG}'" \
   "+data.data_path='${DATA_PATH}'" \

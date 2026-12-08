@@ -1,0 +1,4 @@
+# For running the tests (pytest tests/) and the linters. Install on top of requirements-qwen3.txt.
+pytest==9.2.0
+ruff==0.16.9
+shellcheck-py==0.11.0.1

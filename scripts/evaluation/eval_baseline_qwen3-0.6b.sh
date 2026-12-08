@@ -9,16 +9,20 @@
 #
 # Naive RAG retrieves the top 3 passages for the question once, in text mode, so the
 # retrieval server must run with its query encoder (ivfpq.load_encoder=true, the default).
-# Results go to data/runs/baselines/<config>/evaluation_output/ (LATENCY=1: evaluation_with_step_wise_time_output/) (existing files are skipped).
+# Results go to data/runs/baselines/<config>/evaluation_output/ (existing files are skipped).
+# LATENCY=1 (naive_rag only): step-wise latency into evaluation_with_step_wise_time_output/.
 # Env: RETRIEVER_URL (default http://127.0.0.1:8001), EVAL_FILES (Python-style list).
 set -e
 cd "$(dirname "$0")/../.."
-export PYTHONPATH=$PYTHONPATH:$(pwd)/src
+PYTHONPATH="${PYTHONPATH:+$PYTHONPATH:}$(pwd)/src"; export PYTHONPATH
 export WANDB_MODE="${WANDB_MODE:-offline}"
 export USE_WANDB="${USE_WANDB:-false}"  # evaluate.py otherwise calls the online wandb API on import
 
 case "$1" in
   direct)
+    if [ "${LATENCY:-0}" = 1 ]; then
+      echo "LATENCY=1 works for naive_rag only: the step-wise script has no Direct model" >&2; exit 1
+    fi
     MODEL_CONFIG="direct_infer_qwen3-0.6b"
     GPU_ENV="direct_infer_qwen3-0.6b/gpu_1_8g"
     RETRIEVER_ARGS=(retriever=none) ;;

@@ -1,5 +1,5 @@
 from dataclasses import dataclass, field
-from typing import Dict, Optional, Union, List, Tuple, Any
+from typing import Dict, Optional, List, Any
 from numpy import ndarray
 # from retriever.faiss_retriever_gpu import ChunkItem
 from retriever.torch_retriever_gpu import ChunkItem

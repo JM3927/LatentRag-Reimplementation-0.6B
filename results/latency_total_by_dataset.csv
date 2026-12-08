@@ -1,0 +1,5 @@
+system,nq,triviaqa,popqa,hotpotqa,2wikimultihopqa,musique,bamboogle
+LatentRAG,0.309,0.331,0.313,0.425,0.476,0.495,0.427
+LatentRAG + decoding to text,0.732,0.968,0.703,1.009,1.060,1.184,0.971
+Control,1.347,1.606,1.191,2.023,2.251,2.424,1.664
+Naive RAG,0.212,0.186,0.179,0.228,0.193,0.188,0.177

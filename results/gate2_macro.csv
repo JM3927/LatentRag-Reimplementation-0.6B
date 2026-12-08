@@ -1,0 +1,6 @@
+system,em,cover_em,f1,search_success,teacher_overlap
+Teacher (Search-R1 7B),0.448,,0.529,0.631,
+"LatentRAG, final (3 epochs)",0.358,0.382,0.430,0.557,0.494
+"LatentRAG, step 1,300 (1 epoch)",0.259,,,0.403,0.257
+Naive RAG,0.157,0.191,0.218,0.461,
+Direct,0.033,0.121,0.098,,

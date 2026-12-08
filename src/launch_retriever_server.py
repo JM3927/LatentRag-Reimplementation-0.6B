@@ -1,9 +1,8 @@
 import os
 import logging
 import hydra
-from omegaconf import DictConfig, OmegaConf
-from omegaconf import open_dict
-from typing import List, Dict, Optional, Union
+from omegaconf import DictConfig
+from typing import List, Optional, Union
 import numpy as np
 
 import uvicorn

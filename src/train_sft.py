@@ -1,21 +1,18 @@
 import logging
 import os
-import json
-import gc
 import hydra
 from omegaconf import DictConfig, OmegaConf, open_dict
 from datetime import datetime
 import torch
 import torch.distributed as dist
 from transformers import set_seed
-from transformers.trainer_utils import get_last_checkpoint
 import shutil
 from transformers import TrainingArguments, TrainerCallback
 import wandb
 from model.sft_model import SFTModel
-from retriever.encoder import Encoder
 from dataset_sft import get_dataset
 from collator import IdentityCollator
+from resume import prepare_resume, run_dir_from_env
 from trainer import CustomTrainer
 
 logger = logging.getLogger(__name__)
@@ -69,7 +66,7 @@ def main(config: DictConfig):
     param_tag += f"_dp{getattr(config.model.lora, 'lora_dropout', 0.0)}"
     param_tag += f"_ls{getattr(config.custom_training, 'label_smoothing', 0.0)}"
     load_lora = getattr(config.model.lora, 'lora_name_or_path', None)
-    param_tag += f"_load_lora" if load_lora is not None else ""
+    param_tag += "_load_lora" if load_lora is not None else ""
     
     run_name_suffix = getattr(config.training, 'run_name', '')
     param_tag += f"_{run_name_suffix}" if run_name_suffix else ""
@@ -81,7 +78,7 @@ def main(config: DictConfig):
     )
     
     # RUN_DIR (Qwen3 port): fixed output folder so the same command resumes from its latest checkpoint
-    run_dir = os.getenv("RUN_DIR")
+    run_dir = run_dir_from_env()
     if run_dir:
         training_args.output_dir = run_dir
 
@@ -206,17 +203,8 @@ def main(config: DictConfig):
     trainer.add_callback(WandbConfigUpdateCallback(config))
     
     # trainer.train(resume_from_checkpoint=last_checkpoint)
-    last_checkpoint = None
-    if run_dir and os.path.isdir(training_args.output_dir):
-        last_checkpoint = get_last_checkpoint(training_args.output_dir)
-    if last_checkpoint is not None:
-        logger.info(f"Resuming from {last_checkpoint}")
-        # replay the per-epoch reshuffle so the resumed epoch sees the same batches
-        if getattr(train_dataset, "shuffle", False) and hasattr(train_dataset, "shuffle_and_rebatch"):
-            with open(os.path.join(last_checkpoint, "trainer_state.json")) as f:
-                resumed_epoch = int(json.load(f)["epoch"])
-            if resumed_epoch > 0:
-                train_dataset.shuffle_and_rebatch(resumed_epoch)
+    # RUN_DIR resume: newest complete checkpoint, same settings, same batch order (src/resume.py)
+    last_checkpoint = prepare_resume(run_dir, train_dataset, config)
     trainer.train(resume_from_checkpoint=last_checkpoint)
     
     # if wandb.run is not None:
@@ -235,6 +223,9 @@ def main(config: DictConfig):
     if trainer.is_world_process_zero():
         tokenizer.save_pretrained(training_args.output_dir)
         OmegaConf.save(config=config, f=f"{training_args.output_dir}/training_config.yaml")
+
+    if dist.is_available() and dist.is_initialized():
+        dist.destroy_process_group()
 
 if __name__ == "__main__":
     main()

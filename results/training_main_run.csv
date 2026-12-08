@@ -1,0 +1,6 @@
+metric,start,step_1800,end_3798
+Total loss,16.29,1.78,1.54
+Alignment top-1 accuracy,0.07,0.64,0.71
+Alignment KL-rank loss,1.84,0.53,0.44
+Subquery self-decoding accuracy,0.24,0.88,0.90
+Answer generation loss,5.13,0.20,0.20

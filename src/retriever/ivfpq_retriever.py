@@ -3,19 +3,21 @@
 Qwen3-0.6B port (not in the original repo). The original TorchRetriever keeps all 21M
 fp16 vectors (43 GB) on GPU/CPU and the whole corpus (14 GB jsonl) as Python dicts.
 This one keeps:
-  - the FAISS IVF-PQ index built by build_ivfpq.py (2.9 GB RAM) for candidate search,
-  - the original fp16 shards memory-mapped from disk, for exact re-scoring of the
-    candidates (same scores as TorchRetriever: inner product of L2-normalized vectors),
+  - the FAISS IVF-PQ index built by tools/build_ivfpq.py (2.9 GB RAM) for candidate search,
+  - the original fp16 shards on disk, for exact re-scoring of the candidates: the inner
+    product of L2-normalized vectors, as TorchRetriever computes it. This code does the
+    maths in fp32 and TorchRetriever in fp16, so scores agree to about 1e-3 and near-ties
+    can swap order,
   - a byte-offset table into the corpus jsonl (168 MB), so passage text is read on demand.
 
-Outputs (ChunkItem / RetrieverOutput) and chunk ids (= corpus line = index row) match
-TorchRetriever, so it can sit behind the same REST server.
+Outputs (ChunkItem / RetrieverOutput) match TorchRetriever, so it can sit behind the same
+REST server. chunk_id is always the corpus line number (= index row). That matches
+TorchRetriever for wiki-18; for a corpus with an `origin_id` field (e.g. BrowseComp-Plus)
+TorchRetriever returns that instead, and this class does not.
 """
-import glob
 import json
 import logging
 import os
-import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -24,6 +26,7 @@ import faiss
 import numpy as np
 import torch
 
+from retriever.shards import list_shard_files
 from retriever.torch_retriever_gpu import ChunkItem, RetrieverOutput
 
 logger = logging.getLogger(__name__)
@@ -83,11 +86,7 @@ class ShardVectors:
     """
 
     def __init__(self, folder, io_threads=32):
-        paths = [p for p in glob.glob(os.path.join(folder, "shard_index_*.npy"))
-                 if re.search(r"shard_index_\d{4}\.npy$", p)]
-        if not paths:
-            raise FileNotFoundError(f"no shard_index_XXXX.npy files in {folder}")
-        paths.sort(key=lambda p: int(re.search(r"(\d{4})\.npy$", p).group(1)))
+        paths = list_shard_files(folder)
         self.shards = [np.load(p, mmap_mode="r") for p in paths]
         for s in self.shards:
             if s.dtype != np.float16 or s.ndim != 2 or not s.flags.c_contiguous:
@@ -99,8 +98,9 @@ class ShardVectors:
         self.row_bytes = self.dim * 2
         self.header = [int(s.offset) for s in self.shards]
         self.fds = [os.open(p, os.O_RDONLY) for p in paths]
-        for fd in self.fds:
-            os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_RANDOM)
+        if hasattr(os, "posix_fadvise"):  # Linux; not available on macOS/Windows
+            for fd in self.fds:
+                os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_RANDOM)
         self.io_threads = io_threads
         self.pool = ThreadPoolExecutor(io_threads)
 
@@ -145,7 +145,7 @@ class IVFPQRetriever:
         marker = os.path.join(os.path.dirname(ivf.index_path), "NORMALIZED")
         if not os.path.exists(marker):
             raise RuntimeError(f"{marker} missing: the index was built from unnormalized vectors "
-                               f"by an old build_ivfpq.py. Rebuild it.")
+                               f"by an old build_ivfpq.py. Rebuild it with tools/build_ivfpq.py.")
         t = time.time()
         self.index = faiss.read_index(ivf.index_path)
         self.ivf = faiss.extract_index_ivf(self.index)
@@ -177,8 +177,16 @@ class IVFPQRetriever:
     # ---- core search -------------------------------------------------------------
     @staticmethod
     def _unit(q):
-        q = np.ascontiguousarray(q, dtype=np.float32)
-        return q / np.linalg.norm(q, axis=1, keepdims=True)
+        """L2-normalized float32 rows. Rows that can't be normalized (zero, NaN or inf) come back
+        as zeros; use _bad_rows to find them."""
+        q = np.atleast_2d(np.ascontiguousarray(q, dtype=np.float32))
+        norms = np.linalg.norm(q, axis=1, keepdims=True)
+        ok = np.isfinite(norms) & (norms > 0)
+        return np.where(ok, q / np.where(ok, norms, 1.0), 0.0).astype(np.float32)
+
+    @staticmethod
+    def _bad_rows(q):
+        return ~np.any(q != 0, axis=1)
 
     def search(self, q, top_k, nprobe=None, rerank=True):
         """q: (n, dim) float32, unit-norm. Returns (scores, ids), each (n, top_k), best first."""
@@ -210,10 +218,22 @@ class IVFPQRetriever:
                 for srow, irow in zip(scores, ids)]
 
     def _retrieve(self, q, top_k, start_time):
-        results = []
-        for b in range(0, len(q), self.batch_size):
-            scores, ids = self.search(self._unit(q[b:b + self.batch_size]), top_k)
-            results.extend(self._to_items(scores, ids))
+        q = self._unit(q)
+        bad = self._bad_rows(q)
+        if bad.any():
+            # A query vector that can't be normalized gets no passages, and the other queries in
+            # the request still get theirs. (The original server returns k arbitrary passages at
+            # score 0 for a zero vector, and HTTP 500 for NaN. RESTRetriever can't send NaN or inf
+            # at all: requests refuses them before sending, so that error stays on the client.)
+            logger.warning(f"{int(bad.sum())} of {len(q)} queries have a zero or non-finite vector; "
+                           f"returning no passages for them")
+        results = [[] for _ in range(len(q))]
+        good = np.flatnonzero(~bad)
+        for b in range(0, len(good), self.batch_size):
+            rows = good[b:b + self.batch_size]
+            scores, ids = self.search(q[rows], top_k)
+            for r, items in zip(rows, self._to_items(scores, ids)):
+                results[r] = items
         return RetrieverOutput(results=results, start_time=start_time, end_time=time.perf_counter())
 
     # ---- same interface as TorchRetriever --------------------------------------------
@@ -221,26 +241,36 @@ class IVFPQRetriever:
     def encode_queries(self, queries):
         if self.encoder is None:
             raise ValueError("No encoder loaded (ivfpq.load_encoder=false); text mode is disabled.")
+        if len(queries) == 0:
+            return np.empty((0, self.vectors.dim), dtype=np.float32)
         embs = [self.encoder.single_batch_encode(queries[b:b + self.batch_size], is_query=True)
                 for b in range(0, len(queries), self.batch_size)]
         torch.cuda.empty_cache()
         return np.concatenate(embs, axis=0).astype(np.float32)
 
     def retrieve_with_text(self, queries, top_k=None):
-        start_time = time.perf_counter()
         if isinstance(queries, str):
             queries = [queries]
         top_k = self.top_k if top_k is None else top_k
-        if top_k == 0:
-            return RetrieverOutput([[] for _ in queries], start_time, time.perf_counter())
+        if top_k == 0 or len(queries) == 0:
+            now = time.perf_counter()
+            return RetrieverOutput([[] for _ in queries], now, now)
         with self.lock:
+            # timed inside the lock, so waiting behind another client doesn't count as retrieval
+            start_time = time.perf_counter()
             return self._retrieve(self.encode_queries(queries), top_k, start_time)
 
     def retrieve_with_embeddings(self, query_embeddings, top_k=None):
         """query_embeddings: (n, dim); normalized here too, so unnormalized input is fine."""
-        start_time = time.perf_counter()
         top_k = self.top_k if top_k is None else top_k
-        if top_k == 0:
-            return RetrieverOutput([[] for _ in query_embeddings], start_time, time.perf_counter())
+        q = np.asarray(query_embeddings, dtype=np.float32)
+        if q.ndim == 1 and q.size:
+            q = q[None, :]
+        if top_k == 0 or len(q) == 0:
+            now = time.perf_counter()
+            return RetrieverOutput([[] for _ in range(len(q))], now, now)
+        if q.ndim != 2 or q.shape[1] != self.vectors.dim:
+            raise ValueError(f"expected query embeddings of shape (n, {self.vectors.dim}), got {q.shape}")
         with self.lock:
-            return self._retrieve(np.asarray(query_embeddings, dtype=np.float32), top_k, start_time)
+            start_time = time.perf_counter()
+            return self._retrieve(q, top_k, start_time)

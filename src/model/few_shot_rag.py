@@ -1,4 +1,3 @@
-import re
 import json
 import logging
 import time
@@ -281,8 +280,14 @@ class Few_Shot_RAG(nn.Module):
         return infer_outputs, metadata
     
     @torch.inference_mode()
-    def _text_generation_with_kv_cache(self, prompt, past_key_values=None, max_gen_tokens=64, stop_token_ids=[], input_end_token=False):        
-        input_token_ids = self.tokenizer.encode(prompt, return_tensors='pt', add_special_tokens=False).to(self.base_model.device)
+    def _text_generation_with_kv_cache(self, prompt, past_key_values=None, max_gen_tokens=64, stop_token_ids=[], input_end_token=False,
+                                       prompt_token_ids=None):
+        # prompt_token_ids (Qwen3 port): feed these ids instead of re-encoding `prompt`, which can
+        # turn one token into several (e.g. a token that is only part of a UTF-8 character)
+        if prompt_token_ids is not None:
+            input_token_ids = torch.tensor([list(prompt_token_ids)], device=self.base_model.device, dtype=torch.long)
+        else:
+            input_token_ids = self.tokenizer.encode(prompt, return_tensors='pt', add_special_tokens=False).to(self.base_model.device)
         
         metadata = dict()
         metadata['prompt_tokens'] = input_token_ids.size(1)
@@ -324,6 +329,7 @@ class Few_Shot_RAG(nn.Module):
         output_token_ids = all_token_ids[metadata['prompt_tokens']:]
         num_gen_tokens = output_token_ids.numel()
         output_text = self.tokenizer.decode(output_token_ids.tolist(), skip_special_tokens=True)
+        metadata['output_token_ids'] = output_token_ids.tolist()
             
         if input_end_token: 
             outputs = self.base_model(
@@ -353,6 +359,7 @@ class Few_Shot_RAG(nn.Module):
         past_key_values = outputs.past_key_values
         end_token_id = torch.argmax(outputs.logits[0:1, -1:, :], dim=-1,keepdim=False)
         end_token = self.tokenizer.decode([end_token_id.item()], skip_special_tokens=False)
+        metadata['end_token_id'] = end_token_id.item()
 
         return past_key_values, metadata, end_token
     
@@ -381,16 +388,26 @@ class Few_Shot_RAG(nn.Module):
         prefill_total_time = prefill_end_time - prefill_start_time
 
         answer_generation_start_time = time.perf_counter()
-        # Qwen3 port fix: the prefill pass already predicted the answer's first token (end_token), and
-        # _text_generation_with_kv_cache returns only the tokens after its input (and overwrites
-        # end_token with the last one), so keep it and prepend it to the answer
-        first_token = end_token
-        response, past_key_values, metadata, end_token = self._text_generation_with_kv_cache(
-            prompt=end_token, 
-            past_key_values=past_key_values, 
-            max_gen_tokens=self.max_gen_tokens,
-            stop_token_ids=self.stop_token_ids)
-        response = first_token + response
+        # Qwen3 port fix: the prefill pass already predicted the answer's first token, and
+        # _text_generation_with_kv_cache returns only the tokens after its input, so the first token
+        # is fed back by id and decoded together with the rest, as the accuracy path (generate) does.
+        first_token_id = metadata.get('end_token_id')
+        prompt_tokens = metadata['prompt_tokens']
+        if first_token_id == self.tokenizer.eos_token_id or first_token_id in self.stop_token_ids:
+            # The first token already ends the answer (EOS, or a token containing a newline such
+            # as ".\n"). The accuracy path stops here too, so don't generate on.
+            answer_ids = [first_token_id]
+        else:
+            _, past_key_values, gen_metadata, end_token = self._text_generation_with_kv_cache(
+                prompt=None,
+                prompt_token_ids=[first_token_id],
+                past_key_values=past_key_values,
+                max_gen_tokens=self.max_gen_tokens,
+                stop_token_ids=self.stop_token_ids)
+            answer_ids = [first_token_id] + gen_metadata['output_token_ids']
+        response = self.tokenizer.decode(answer_ids, skip_special_tokens=True)
+        completion_tokens = len(answer_ids)
+        metadata = {'prompt_tokens': prompt_tokens, 'completion_tokens': completion_tokens}
         answer_generation_end_time = time.perf_counter()
         answer_generation_total_time = answer_generation_end_time - answer_generation_start_time
 

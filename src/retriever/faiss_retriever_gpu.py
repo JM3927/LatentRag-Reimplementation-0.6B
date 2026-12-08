@@ -7,7 +7,7 @@ import re
 import faiss
 import numpy as np
 from dataclasses import dataclass
-from typing import List, Dict, Optional, Union
+from typing import List, Optional
 from tqdm import tqdm
 import torch
 import logging

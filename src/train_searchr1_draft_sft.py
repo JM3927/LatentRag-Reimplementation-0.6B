@@ -1,18 +1,15 @@
 import logging
 import os
-import gc
 import hydra
 from omegaconf import DictConfig, OmegaConf, open_dict
 from datetime import datetime
 import torch
 import torch.distributed as dist
 from transformers import set_seed
-from transformers.trainer_utils import get_last_checkpoint
 import shutil
 from transformers import TrainingArguments, TrainerCallback
 import wandb
 from model.searchr1_draft_sft_model import SearchR1DraftSFTModel
-from retriever.encoder import Encoder
 from dataset_searchr1_draft_sft import get_dataset
 from collator import IdentityCollator
 from trainer import CustomTrainer
@@ -68,7 +65,7 @@ def main(config: DictConfig):
     param_tag += f"_dp{getattr(config.model.lora, 'lora_dropout', 0.0)}"
     param_tag += f"_ls{getattr(config.custom_training, 'label_smoothing', 0.0)}"
     load_lora = getattr(config.model.lora, 'lora_name_or_path', None)
-    param_tag += f"_load_lora" if load_lora is not None else ""
+    param_tag += "_load_lora" if load_lora is not None else ""
     
     run_name_suffix = getattr(config.training, 'run_name', '')
     param_tag += f"_{run_name_suffix}" if run_name_suffix else ""

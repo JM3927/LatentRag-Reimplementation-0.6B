@@ -1,25 +1,18 @@
 import os
 from typing import Optional
-import psutil
-from omegaconf import DictConfig, OmegaConf, open_dict
+from omegaconf import OmegaConf, open_dict
 import wandb
 
 import torch
 from transformers.trainer import Trainer, TrainerCallback, TRAINING_ARGS_NAME
-from transformers.integrations import WandbCallback
-from transformers.integrations.integration_utils import rewrite_logs
 from transformers.trainer_pt_utils import distributed_concat
 import torch.distributed as dist
 from transformers.utils import (
     is_accelerate_available,
-    is_apex_available,
 )
 if is_accelerate_available():
     from accelerate.utils import DistributedType
-# from deepspeed.runtime.zero.partition_parameters import GatheredParameters
-from safetensors.torch import save_file, load_file
 
-from model.latentrag import LatentRAG, TrainingOutput
 
 import logging
 logger = logging.getLogger(__name__)
@@ -151,7 +144,10 @@ class CustomTrainer(Trainer):
         missing = trainable - set(state)
         if missing:
             raise ValueError(f"{len(missing)} trainable tensors missing from {path}, e.g. {sorted(missing)[:3]}")
-        model.load_state_dict(state, strict=False)
+        result = model.load_state_dict(state, strict=False)  # frozen weights are "missing" by design
+        if result.unexpected_keys:
+            raise ValueError(f"{len(result.unexpected_keys)} tensors in {path} don't belong to this model, "
+                             f"e.g. {result.unexpected_keys[:3]}; was the checkpoint made with another config?")
         logger.info(f"Loaded {len(state)} trainable tensors from {path}")
 
     def compute_loss(self, model, inputs, return_outputs=False, num_items_in_batch=None):

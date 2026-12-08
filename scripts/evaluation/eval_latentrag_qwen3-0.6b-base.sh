@@ -11,16 +11,20 @@
 # Results go to RUN_OR_CHECKPOINT_DIR/evaluation_output/ (LATENCY=1: evaluation_with_step_wise_time_output/) (one JSON per eval file; existing files are skipped).
 # Env: RETRIEVER_URL (default http://127.0.0.1:8001), EVAL_FILES (Python-style list).
 set -e
+# the run folder may be relative to where you are, or to the repo root (checked in that order)
+RUN_ARG="${1:-}"
+if [ -n "$RUN_ARG" ] && [ -d "$RUN_ARG" ]; then RUN_ARG="$(cd "$RUN_ARG" && pwd)"; fi
 cd "$(dirname "$0")/../.."
-export PYTHONPATH=$PYTHONPATH:$(pwd)/src
+if [ -n "$RUN_ARG" ] && [ -d "$RUN_ARG" ]; then RUN_ARG="$(cd "$RUN_ARG" && pwd)"; fi
+PYTHONPATH="${PYTHONPATH:+$PYTHONPATH:}$(pwd)/src"; export PYTHONPATH
 export WANDB_MODE="${WANDB_MODE:-offline}"
 export USE_WANDB="${USE_WANDB:-false}"  # evaluate.py otherwise calls the online wandb API on import
 
-if [ -z "$1" ] || [ ! -f "$1/training_config.yaml" ]; then
+if [ -z "$RUN_ARG" ] || [ ! -f "$RUN_ARG/training_config.yaml" ]; then
   echo "usage: $0 RUN_OR_CHECKPOINT_DIR [overrides]  (the folder must contain training_config.yaml)" >&2
   exit 1
 fi
-LORA_PATH="$(realpath "$1")"; shift
+LORA_PATH="$RUN_ARG"; shift
 
 EVAL_FILES="${EVAL_FILES:-['nq/test.jsonl', 'triviaqa/test.jsonl', 'popqa/test.jsonl', 'hotpotqa/dev.jsonl', '2wikimultihopqa/dev.jsonl', 'musique/dev.jsonl', 'bamboogle/test.jsonl']}"
 RETRIEVER_URL="${RETRIEVER_URL:-http://127.0.0.1:8001}"
@@ -47,6 +51,6 @@ python "$EVAL_PY" \
   "retriever.corpus_path='$(pwd)/data/corpus'" \
   data.batch_size=1 \
   training.overwrite_output_dir=false \
-  ++batch_subquery_decoding=$BATCH_LATENT_DECODING \
+  "++batch_subquery_decoding=$BATCH_LATENT_DECODING" \
   "++retriever.base_url='$RETRIEVER_URL'" \
   "$@"
