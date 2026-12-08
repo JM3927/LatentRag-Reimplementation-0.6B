@@ -47,7 +47,7 @@ def retrieve_endpoint(request: QueryRequest):
             return {'results': None, 'success': False,
                     'error': f"Unsupported retrieval mode: {request.mode}"}
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e)) from e
     return {'results': out, 'success': True}
 
 

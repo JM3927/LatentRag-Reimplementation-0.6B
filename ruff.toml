@@ -1,0 +1,10 @@
+# `ruff check` covers the port's code (tools/, tests/ and the files the port added to src/).
+# The authors' files get the pyflakes rules only: `ruff check --select F src`.
+line-length = 120
+target-version = "py310"
+include = ["tools/**/*.py", "tests/**/*.py", "src/eval_files.py", "src/resume.py", "src/reference_cache.py",
+           "src/retriever/ivfpq_retriever.py", "src/retriever/shards.py", "src/launch_retriever_server_ivfpq.py"]
+
+[lint]
+select = ["E", "F", "W", "B", "I"]
+ignore = ["E501", "B905", "I001"]
