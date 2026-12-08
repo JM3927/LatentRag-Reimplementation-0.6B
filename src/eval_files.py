@@ -123,8 +123,17 @@ def find_eval_outputs(eval_dir, sampling=None, datasets=DATASETS, require_all=Tr
     dupes = {d: fs for d, fs in found.items() if len(fs) > 1}
     if dupes:
         listing = "\n".join("  " + os.path.basename(f) for fs in dupes.values() for f in fs)
-        raise SystemExit(f"{eval_dir}: more than one eval file per dataset. They differ in sampling, batch size "
-                         f"or vLLM use; pick one run with --sampling N (0 = the full file):\n{listing}")
+        infos = [parse_output_filename(f) for fs in dupes.values() for f in fs]
+        differ = [k for k in ("sampling", "batch_size", "use_vllm") if len({i[k] for i in infos}) > 1]
+        advice = []
+        if "sampling" in differ:
+            advice.append("pick one run with --sampling N (0 = the full files)")
+        if "batch_size" in differ or "use_vllm" in differ:
+            advice.append("runs that differ in batch size or vLLM use can't be told apart here: "
+                          "move one of them to another folder")
+        raise SystemExit(f"{eval_dir}: more than one eval file per dataset (they differ in "
+                         f"{', '.join(differ) or 'name only'}); {'; '.join(advice) or 'remove the extra files'}:"
+                         f"\n{listing}")
     missing = [d for d in datasets if d not in found]
     if require_all and missing:
         what = []

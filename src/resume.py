@@ -42,7 +42,9 @@ RESUME_KEYS = {
                  "warmup_steps", "warmup_ratio", "weight_decay", "max_grad_norm", "optim", "adam_beta1",
                  "adam_beta2", "adam_epsilon", "gradient_accumulation_steps", "per_device_train_batch_size",
                  "seed"],
-    "retriever": ["encoder_name_or_path", "reference_cache_path", "share_encoder", "encoder_trainable", "top_k"],
+    "retriever": ["encoder_name_or_path", "custom_encoder_name_or_path", "tokenizer_name_or_path",
+                  "custom_tokenizer_name_or_path", "encoder_lora", "dropout", "encoder_query_max_length",
+                  "reference_cache_path", "share_encoder", "encoder_trainable", "top_k"],
 }
 
 

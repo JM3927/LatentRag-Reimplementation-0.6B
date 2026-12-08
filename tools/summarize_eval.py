@@ -25,8 +25,10 @@ Columns:
   teacher_overlap          share of the teacher's passages also retrieved (--teacher-overlap; see
                            tools/score_teacher_overlap.py)
   retrieval_steps          mean number of search rounds per question
-  seconds_per_question     avg_time_per_query (wall clock over the whole file / questions). The
-                           README leaves it blank for the baselines, which ran in batches.
+  seconds_per_question     avg_time_per_query (wall clock over the whole file / questions); left
+                           blank for runs with batch size > 1 (the baselines), whose time per
+                           question isn't comparable with one-at-a-time runs
+  A system that retrieved nothing (Direct) gets blank search_success and teacher_overlap.
 
 Latency runs (each folder is a run's evaluation_with_step_wise_time_output/), with --latency:
 
@@ -38,8 +40,9 @@ Latency runs (each folder is a run's evaluation_with_step_wise_time_output/), wi
         "Naive RAG=data/runs/baselines/few_shot_rag_qwen3-0.6b/evaluation_with_step_wise_time_output"
 
 updates results/latency_macro.csv (per-stage seconds) and results/latency_total_by_dataset.csv.
-LatentRAG's runs with and without BATCH_LATENT_DECODING=true share a folder; the labels named in
---decoding-label read the files with latent decoding, every other label the files without.
+LatentRAG's runs with and without BATCH_LATENT_DECODING=true share a folder. "LatentRAG + decoding to
+text" (and any label named with --decoding-label) reads the files with latent decoding, every other
+label the files without.
 The stage times don't add up exactly to the total: the total is wall-clock time per question,
 which also covers bookkeeping and HTTP time between stages.
 """
@@ -55,6 +58,8 @@ from _common import data_path
 from eval_files import DATASETS, find_eval_outputs
 
 TEACHER_LABEL = "Teacher (Search-R1 7B)"
+# Labels that always read the BATCH_LATENT_DECODING=true run (more can be given with --decoding-label).
+DECODING_LABELS = {"LatentRAG + decoding to text"}
 ACCURACY_COLS = ["em", "f1", "search_success", "teacher_overlap", "retrieval_steps", "seconds_per_question"]
 LATENCY_FIELDS = [  # csv column, field in the eval file
     ("prefill", "avg_prefill_time"),
@@ -78,20 +83,25 @@ def accuracy_row(files, teacher_dir=None):
     for ds, path in files.items():
         r = _load(path)
         steps = [len(x.get("chunk_items") or []) for x in r["results"]]
+        retrieved = any(steps)
+        batched = int(r.get("batch_size", 1) or 1) != 1
         per[ds] = {
             "n": r.get("num_samples", len(r["results"])),
             "em": float(r["avg_em_score"]),
             "f1": float(r["avg_f1_score"]),
             "cover_em": float(r["avg_cover_em_score"]),
-            "search_success": float(r["avg_search_success_score"]),
+            "search_success": float(r["avg_search_success_score"]) if retrieved else float("nan"),
             "retrieval_steps": float(np.mean(steps)) if steps else 0.0,
-            "seconds_per_question": float(r.get("avg_time_per_query", float("nan"))),
+            "seconds_per_question": float("nan") if batched else float(r.get("avg_time_per_query", float("nan"))),
         }
-        if teacher_dir:
+        if teacher_dir and retrieved:
             from score_teacher_overlap import overlap_for_file
             per[ds]["teacher_overlap"] = overlap_for_file(path, teacher_dir)["overlap_all"]
-    keys = next(iter(per.values())).keys() - {"n"}
-    macro = {k: float(np.nanmean([per[d][k] for d in per])) for k in keys}
+    keys = set().union(*(p.keys() for p in per.values())) - {"n"}
+    macro = {}
+    for k in keys:
+        vals = [per[d].get(k, float("nan")) for d in per]
+        macro[k] = float(np.nanmean(vals)) if not np.all(np.isnan(vals)) else float("nan")
     return per, macro
 
 
@@ -167,7 +177,7 @@ def main(argv=None):
         if "=" not in spec:
             sys.exit(f"expected LABEL=EVAL_DIR, got {spec!r}")
         label, d = spec.split("=", 1)
-        decoding = label in args.decoding_labels
+        decoding = label in args.decoding_labels or label in DECODING_LABELS
         systems.append((label, find_eval_outputs(d, sampling=args.sampling, require_all=not args.allow_partial,
                                                  batch_subquery_decoding=decoding)))
     unknown = set(args.decoding_labels) - {label for label, _ in systems}
@@ -193,9 +203,10 @@ def main(argv=None):
     teacher_dir = args.teacher_dir if args.teacher_overlap else None
     results = [(label, *accuracy_row(files, teacher_dir)) for label, files in systems]
     if args.teacher_row:
-        if not args.sampling:
-            sys.exit("--teacher-row needs --sampling N (the eval runs' ++data.sampling)")
-        results.insert(0, (TEACHER_LABEL, *teacher_accuracy_row(args.qa_dir, args.teacher_dir, args.sampling)))
+        if args.sampling is None:
+            sys.exit("--teacher-row needs --sampling N (the eval runs' ++data.sampling; 0 for the full files)")
+        results.insert(0, (TEACHER_LABEL, *teacher_accuracy_row(args.qa_dir, args.teacher_dir,
+                                                                max(args.sampling, 0))))
     print(f"{'system':40}" + "".join(f"{c:>21}" for c in ACCURACY_COLS))
     for label, _, macro in results:
         print(f"{label:40}" + "".join(f"{_fmt(macro.get(c)):>21}" for c in ACCURACY_COLS))

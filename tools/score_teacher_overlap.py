@@ -10,7 +10,8 @@ teacher retrieved (released test-set trajectories), by chunk id (= corpus line):
     python tools/score_teacher_overlap.py data/runs/main/evaluation_output --sampling 1000
 
 Needs data/reasoning_steps/ (the teacher's trajectories). All 7 eval files must be present
-unless --allow-partial is given. Writes teacher_overlap[_sampled_N].json into the folder.
+unless --allow-partial is given. Writes teacher_overlap[_sampled_N|_full][_batch_subquery_decoding].json
+into the folder.
 """
 import argparse
 import json
@@ -80,7 +81,12 @@ def main(argv=None):
     avg = {k: float(np.nanmean([r[k] for r in rows.values()])) for k in METRICS}
     print(f"{'average (macro)':18}{'':>6}{avg['em']:>8.3f}{avg['search_success']:>9.3f}"
           f"{avg['overlap_all']:>9.3f}{avg['overlap_first3']:>8.3f}")
-    out = os.path.join(args.eval_dir, f"teacher_overlap{'_sampled_' + str(args.sampling) if args.sampling else ''}.json")
+    name = "teacher_overlap"
+    if args.sampling is not None:
+        name += f"_sampled_{args.sampling}" if args.sampling > 0 else "_full"
+    if args.batch_subquery_decoding:
+        name += "_batch_subquery_decoding"
+    out = os.path.join(args.eval_dir, name + ".json")
     with open(out, "w") as fh:
         json.dump({"per_dataset": rows, "macro_average": avg, "datasets": list(rows)}, fh, indent=2)
     print(f"wrote {out}")

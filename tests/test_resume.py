@@ -98,6 +98,8 @@ def test_refuses_to_resume_another_run(tmp_path, monkeypatch):
     ("training", "max_steps", 2500),                         # another learning-rate schedule
     ("training", "weight_decay", 0.1),
     ("retriever", "top_k", 5),
+    ("retriever", "encoder_lora", {"use_lora": True, "lora_alpha": 16}),   # the trainable embedding model
+    ("retriever", "dropout", 0.2),
 ])
 def test_settings_that_change_the_run_are_caught(section, key, value):
     changed = OmegaConf.create(CFG)

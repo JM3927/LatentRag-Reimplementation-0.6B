@@ -29,10 +29,11 @@ class _ScriptedLM:
     device = "cpu"
 
     def __init__(self, script):
-        self.script, self.calls = [VOCAB[w] for w in script], 0
+        self.script, self.calls, self.inputs = [VOCAB[w] for w in script], 0, []
 
     def __call__(self, input_ids, past_key_values=None, **kw):
         self.calls += 1
+        self.inputs.append(input_ids.tolist())
         nxt = self.script.pop(0) if self.script else VOCAB["\n"]
         logits = torch.full((1, input_ids.shape[1], len(VOCAB)), -1e9)
         logits[0, -1, nxt] = 0
@@ -48,6 +49,7 @@ def _run(script):
     m._render_prompts_and_construct_input_token_ids = lambda **k: [[VOCAB["Q"], VOCAB["Q"]]]
     rec = IterationRecord(query_id="1", query="q", golden_answers=["James Brown"], chunk_items=[[]])
     out, meta = m.generate_with_step_wise_time([rec])
+    _run.inputs = m.base_model.inputs
     return out[0].answer, meta, m.base_model.calls
 
 
@@ -55,6 +57,7 @@ def test_answer_keeps_its_first_token():
     answer, meta, calls = _run(["James", " Brown", ".", "\n"])
     assert answer == "James Brown."
     assert meta == {"prompt_tokens": 2, "completion_tokens": 4}
+    assert _run.inputs[1] == [[VOCAB["James"]]]   # the first token is fed back by id, not re-encoded text
 
 
 @pytest.mark.parametrize("first", ["\n", "<|im_end|>"])

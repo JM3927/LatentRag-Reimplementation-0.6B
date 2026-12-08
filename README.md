@@ -254,7 +254,7 @@ RUN_DIR=data/runs/ablation-nodecode bash scripts/training/train_latentrag_qwen3-
       retriever.reference_cache_path=data/reference_cache/correct_qwen3-embedding-0.6b
   ```
 - The ablation keeps the main run's 3-epoch learning-rate schedule and is stopped at step 2,500. Don't train it for 2 epochs or set `max_steps`: the learning rate would then decay on a different schedule, and the comparison with the main run's checkpoints would mix that in.
-- `python tools/smoke_test_gpu.py` runs the language model's half of a training step (LoRA, gradient checkpointing, one 3,000-token sequence, full-vocabulary loss) and prints the peak memory. A full step also runs the embedding model, so it needs somewhat more.
+- `python tools/smoke_test_gpu.py` is a quick check that your card, driver and libraries work: it runs the language model's forward and backward pass with LoRA and gradient checkpointing on one 3,000-token sequence and prints the peak memory. It isn't an exact memory budget for a training step (its docstring explains why).
 
 ### Rebuild the tables and figures
 
@@ -300,6 +300,7 @@ The tests run the retrieval server, index builder, reference cache, data tools, 
 | `assets/port/` | The figures in this README |
 | `tests/` | CPU tests |
 | `docs/port-notes.md` | Full notes: every change from the authors' code, the memory and retrieval-server measurements, the training runs, the project log, open issues |
+| `docs/review-log.md` | How this version was reviewed: every finding, whether an independent check confirmed it, and the fix |
 
 ## Credits
 

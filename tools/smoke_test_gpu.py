@@ -1,11 +1,14 @@
 """GPU smoke test: can this card run the LLM half of a training step?
 
 Runs Qwen3-0.6B-Base with LoRA and gradient checkpointing, as training does, through 4
-forward/backward passes of the language-model loss (including the 151k-word output layer,
-which takes most of the memory) on one random 3,000-token sequence: the training micro-batch
-and length limit. Prints the time per step and the peak memory. It leaves out the embedding
-model, the adapter and their losses, so a full training step needs somewhat more. No data
-needed; the model downloads on first use.
+forward/backward passes of the language-model loss, including the 151k-word output layer, on one
+random 3,000-token sequence (the training micro-batch and length limit). Prints the time per step
+and the peak memory. No data needed; the model downloads on first use.
+
+It is a quick check that the card, driver and libraries work, not an exact memory budget. Its loss
+covers every position in fp32, while training scores only the answer and a few marker tokens, so
+this part of the peak is higher than in training. On the other hand it leaves out the embedding
+model, the adapter and the two short decoding passes that a training step also runs.
 
     python tools/smoke_test_gpu.py
 """

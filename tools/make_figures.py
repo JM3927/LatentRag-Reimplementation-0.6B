@@ -272,11 +272,16 @@ def fig_checkpoints(plt):
                     va="bottom" if below_line else "center", fontsize=SIZES[0], color=color)
     naive = num(next(r["em"] for r in rows if model_and_step(r["system"])[0] == "Naive RAG"))
     ax.axhline(naive, color=COLORS["Naive RAG"], lw=1, ls=(0, (4, 3)), zorder=1)
-    ax.text(1300, naive + 0.008, f"Naive RAG, {naive:.3f}", color=GREY, fontsize=SIZES[1], va="bottom")
     steps = sorted({x for xs, _ in curves.values() for x in xs})
-    ax.set_xticks(steps, [f"{x:,}\n(~{round(x / STEPS_PER_EPOCH)} epoch{'' if round(x / STEPS_PER_EPOCH) == 1 else 's'})"
-                          for x in steps])
-    ax.set_xlim(steps[0] - 0.2 * (steps[-1] - steps[0]), steps[-1] + 0.5 * (steps[-1] - steps[0]))
+    ax.text(steps[0], naive + 0.008, f"Naive RAG, {naive:.3f}", color=GREY, fontsize=SIZES[1], va="bottom")
+
+    def epochs(x):
+        e = x / STEPS_PER_EPOCH
+        n = f"{e:.0f}" if abs(e - round(e)) < 0.1 else f"{e:.1f}"
+        return f"{x:,}\n(~{n} epoch{'' if n == '1' else 's'})"
+    ax.set_xticks(steps, [epochs(x) for x in steps])
+    span = max(steps[-1] - steps[0], STEPS_PER_EPOCH)   # a sensible width even for a single step
+    ax.set_xlim(steps[0] - 0.2 * span, steps[-1] + 0.5 * span)
     ax.set_ylim(0, max(y for _, ys in curves.values() for y in ys) * 1.12)
     ax.set_xlabel("Optimizer step (16 trajectories each)")
     ax.set_ylabel("Exact match (7-dataset average)")

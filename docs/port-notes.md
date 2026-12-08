@@ -166,7 +166,7 @@ Direct's answers are often full sentences (median 13 words on NQ), which costs i
 - **Latency stage times** don't add up exactly to the total. The total is wall-clock time per question and includes bookkeeping and HTTP time between stages (3–8 ms).
 - **The step-wise Naive RAG fix.** The authors' `Few_Shot_RAG.generate_with_step_wise_time` predicted the answer's first token in its prefill pass and then dropped it ("Brown." for "James Brown."), which gave 0.011 EM. With the token kept, EM on the same 100 questions per dataset equals the accuracy path's exactly (0.163). Timing was unaffected.
 - **Direct has no step-wise path**, so `LATENCY=1` works with `naive_rag` only.
-- **An answer that ends at once.** If the first predicted token already ends the answer (EOS, or a token containing a newline such as ".\n"), the step-wise Naive RAG path now stops there, as the accuracy path does, instead of generating on.
+- **An answer that ends at once.** If the first predicted token already ends the answer (EOS, or a token containing a newline such as ".\n"), the step-wise Naive RAG path now stops there, as the accuracy path does, instead of generating on. It also feeds the first token back by id and decodes the answer in one go, like the accuracy path; re-encoding the token as text could change an answer that starts with part of a UTF-8 character.
 - The aggregated summaries (`full_eval_summary.json`, `latency_summary.json`) and the latency driver script (`data/runs/latency.sh`) are on the training machine under `data/runs/`. `tools/summarize_eval.py` rebuilds the accuracy and latency CSVs from the output folders directly; the Gate 2, recall and training-curve CSVs and the baselines' blank cells were typed in.
 - **Retrieval time and the server lock.** Since the refactor, the server starts its retrieval clock after it gets the lock, so time spent waiting behind another client no longer counts. With one client, as in all our runs, nothing changes.
 - **Broken query vectors.** The IVF-PQ server gives a zero, NaN or inf search vector no passages and logs a warning; the other queries in the request are unaffected. This differs from the original server, which returns 3 arbitrary passages at score 0 for a zero vector and fails the whole request (HTTP 500) for NaN. Through `RESTRetriever`, a NaN or inf vector never reaches either server: `requests` refuses to encode it, so the eval stops with an error on the client side.
@@ -187,7 +187,7 @@ Direct's answers are often full sentences (median 13 words on NQ), which costs i
 | by Dec 3 | Trained model shared on Hugging Face; eval scripts; Direct and Naive RAG baselines; teacher row; teacher-overlap scorer; Gate 2 passed; explicit control trained |
 | Dec 3–4 | Ablation trained; full eval of all systems (1,000 questions per dataset); latency benchmark; Naive RAG first-token bug fixed |
 | Dec 4 | Write-up drafted |
-| Dec 7 | Refactor and review on branch `refactor-qa`: tools moved to `tools/`, CPU test suite, results as CSV with figures, the bug fixes below |
+| Dec 7 | Refactor and review on branch `refactor-qa`: tools moved to `tools/`, CPU test suite, results as CSV with figures, the bug fixes below; four review rounds, logged in [review-log.md](review-log.md) |
 
 **Bugs found and fixed in the Dec 7 review.** None of these affected the reported numbers, as far as we can tell. They would have broken a rerun or a reproduction.
 
@@ -199,7 +199,7 @@ Direct's answers are often full sentences (median 13 words on NQ), which costs i
 - `make_subsets.py` with `--src data/reasoning_steps/` (trailing slash) wrote its output inside the source folder.
 - The IVF-PQ server returned HTTP 400 for an empty text query list (the original returns `[]`), and HTTP 500 for a vector of the wrong size. Its retrieval time also included waiting for other clients.
 - `score_teacher_overlap.py` silently averaged over whatever datasets it found.
-- The step-wise Naive RAG path kept generating after an answer that ended at once.
+- The step-wise Naive RAG path kept generating after an answer that ended at once, and re-encoded its first token as text, which could change an answer whose first token is part of a UTF-8 character.
 - Two bugs in the authors' code: an undefined name in an error message (`searchr1_draft_sft_model.py`), and `model_class in ("LatentRAG")`, which tests substring membership in a string. The second was harmless for every existing model class.
 
 ## Open issues
