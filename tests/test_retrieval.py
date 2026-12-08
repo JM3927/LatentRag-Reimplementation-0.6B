@@ -170,3 +170,15 @@ def test_rest_server_matches_the_original_api(built, tmp_path):
     assert client.post("/retrieve", json={"queries": [[0.0] * cs["dim"]], "mode": "embedding"}).status_code == 400
     assert client.post("/retrieve", json={"queries": ["q"], "mode": "text"}).status_code == 400   # no encoder
     assert client.post("/retrieve", json={"queries": ["q"], "mode": "other"}).json()["success"] is False
+
+
+def test_recall_check_reads_the_embeddings_evaluate_saves(tmp_path):
+    from check_retriever_recall import load_query_embeddings
+    e = lambda v: np.full((1, 4), v, dtype=np.float32)   # noqa: E731  one round's (1, dim) vector
+    for per_question in ([[e(1), e(2)], [e(3)]], [[e(1), e(2)], [e(3), e(4)]]):   # ragged and equal lengths
+        path = tmp_path / "x_subquery_embeddings.npy"
+        np.save(path, np.array(per_question, dtype=object), allow_pickle=True)   # as evaluate.py saves them
+        got = load_query_embeddings(path)
+        assert got.shape == (sum(len(q) for q in per_question), 4) and got[0, 0] == 1
+    np.save(tmp_path / "plain.npy", np.ones((5, 4)))
+    assert load_query_embeddings(tmp_path / "plain.npy").shape == (5, 4)
