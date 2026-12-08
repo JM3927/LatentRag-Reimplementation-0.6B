@@ -113,8 +113,9 @@ def test_edge_cases(built, tmp_path):
     assert ret.retrieve_with_embeddings(cs["unit"][:2], top_k=0).results == [[], []]
     big = ret.retrieve_with_embeddings(cs["unit"][:1], top_k=cs["n"] + 50)   # more than exists
     assert len(big.results[0]) == cs["n"]
-    with pytest.raises(ValueError, match="zero or non-finite"):
-        ret.retrieve_with_embeddings(np.zeros((1, cs["dim"])))
+    mixed = np.stack([np.zeros(cs["dim"]), cs["unit"][4], np.full(cs["dim"], np.nan)])
+    out = ret.retrieve_with_embeddings(mixed, top_k=1)          # a broken query gets nothing, the rest work
+    assert out.results[0] == [] and out.results[2] == [] and out.results[1][0].chunk_id == "4"
     with pytest.raises(ValueError, match="shape"):
         ret.retrieve_with_embeddings(np.ones((1, cs["dim"] + 1)))
     with pytest.raises(ValueError, match="No encoder"):
@@ -167,7 +168,9 @@ def test_rest_server_matches_the_original_api(built, tmp_path):
     assert body["success"] and body["results"]["results"][0][0]["chunk_id"] == "9"
     assert set(body["results"]) >= {"results", "start_time", "end_time"}
     assert isinstance(body["results"]["results"][0][0]["score"], float)
-    assert client.post("/retrieve", json={"queries": [[0.0] * cs["dim"]], "mode": "embedding"}).status_code == 400
+    zero = client.post("/retrieve", json={"queries": [[0.0] * cs["dim"]], "mode": "embedding"})
+    assert zero.status_code == 200 and zero.json()["results"]["results"] == [[]]   # as the original server
+    assert client.post("/retrieve", json={"queries": [[1.0] * (cs["dim"] + 1)], "mode": "embedding"}).status_code == 400
     assert client.post("/retrieve", json={"queries": ["q"], "mode": "text"}).status_code == 400   # no encoder
     assert client.post("/retrieve", json={"queries": ["q"], "mode": "other"}).json()["success"] is False
 

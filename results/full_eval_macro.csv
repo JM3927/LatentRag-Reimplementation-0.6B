@@ -1,12 +1,12 @@
 system,em,f1,search_success,teacher_overlap,retrieval_steps,seconds_per_question
-"Teacher, Search-R1 7B",0.434,0.515,0.611,,2.42,
-"Control (explicit), final",0.374,0.450,0.580,0.749,2.34,1.81
-"LatentRAG-0.6B, final",0.349,0.416,0.546,0.478,2.54,0.40
+Teacher (Search-R1 7B),0.434,0.515,0.611,,2.42,
+"Control, final",0.374,0.450,0.580,0.749,2.34,1.81
+"LatentRAG, final",0.349,0.416,0.546,0.478,2.54,0.40
 "LatentRAG, step 2,500",0.321,0.389,0.523,0.427,2.31,0.36
 "LatentRAG, step 1,300",0.243,0.300,0.389,0.252,3.10,0.46
-"Ablation (no decoding loss), step 2,500",0.177,0.221,0.262,0.113,2.89,0.43
-"Ablation (no decoding loss), step 1,300",0.086,0.126,0.058,0.000,3.95,0.54
+"Ablation, step 2,500",0.177,0.221,0.262,0.113,2.89,0.43
+"Ablation, step 1,300",0.086,0.126,0.058,0.000,3.95,0.54
 "Control, step 2,500",0.364,0.441,0.573,0.744,2.27,1.80
 "Control, step 1,300",0.363,0.439,0.576,0.748,2.40,1.92
-"Naive RAG, Qwen3-0.6B",0.156,0.216,0.443,,1.00,
-"Direct, Qwen3-0.6B",0.032,0.096,,,0,
+Naive RAG,0.156,0.216,0.443,,1.00,
+Direct,0.032,0.096,,,0,

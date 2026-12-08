@@ -387,9 +387,10 @@ class Few_Shot_RAG(nn.Module):
         first_token, first_token_id = end_token, metadata.get('end_token_id')
         prompt_tokens = metadata['prompt_tokens']
         if first_token_id == self.tokenizer.eos_token_id or first_token_id in self.stop_token_ids:
-            # The answer ends before it starts (EOS or a newline token). The accuracy path
-            # (generate) stops here with an empty answer, so do the same instead of generating on.
-            response, completion_tokens = "", 1
+            # The first token already ends the answer (EOS, or a token containing a newline such
+            # as ".\n"). The accuracy path (generate) stops here too, so don't generate on.
+            response = self.tokenizer.decode([first_token_id], skip_special_tokens=True)
+            completion_tokens = 1
         else:
             response, past_key_values, gen_metadata, end_token = self._text_generation_with_kv_cache(
                 prompt=end_token,

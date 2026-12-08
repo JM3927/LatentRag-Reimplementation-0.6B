@@ -36,16 +36,18 @@ def _write_tree(root, n=40):
 def test_make_subsets(tmp_path):
     src = tmp_path / "reasoning_steps"
     corpus = _write_tree(src)
-    make_subsets.main(["--src", str(src) + "/", "--per-file", "20", "--corpus", str(corpus), "--no-full"])
+    make_subsets.main(["--src", str(src) + "/", "--per-file", "20", "--corpus", str(corpus), "--no-full",
+                       "--name", TEACHER_FILE])
     out = tmp_path / "reasoning_steps_subset20k"          # trailing slash doesn't put it inside src
     files = sorted(p.relative_to(out).as_posix() for p in out.rglob("*.json"))
-    assert files == [f"hotpotqa/train/{TEACHER_FILE}", f"nq/train/{TEACHER_FILE}"]   # AutoRefine skipped
+    assert files == [f"hotpotqa/train/{TEACHER_FILE}", f"nq/train/{TEACHER_FILE}"]   # --name: AutoRefine skipped
     items = json.loads((out / "nq/train" / TEACHER_FILE).read_text())["results"]
     assert len(items) == 20 and all(x["em_score"] == 1.0 for x in items)
     assert all(c["text"] == f"p{c['chunk_id']}" for x in items for g in x["chunk_items"] for c in g)
     first = (out / "nq/train" / TEACHER_FILE).read_bytes()
     make_subsets.main(["--src", str(src), "--per-file", "20", "--corpus", str(corpus), "--no-full"])
-    assert (out / "nq/train" / TEACHER_FILE).read_bytes() == first          # deterministic
+    assert (out / "nq/train" / TEACHER_FILE).read_bytes() == first          # same subset, by default too
+    assert len(list(out.rglob("*.json"))) == 4                             # default: every file, as we ran it
 
 
 def test_make_subsets_reports_passages_missing_from_corpus(tmp_path):

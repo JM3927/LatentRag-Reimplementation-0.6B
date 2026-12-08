@@ -5,7 +5,8 @@ checkpoint in it. Three things have to be right for that to equal an uninterrupt
 and this module checks them:
 
 1. The checkpoint is complete. A save interrupted by Ctrl-C or a crash leaves a
-   checkpoint-N folder without trainer_state.json (written last); it is skipped.
+   checkpoint-N folder without trainer_state.json (written last); it is skipped. A
+   finished checkpoint whose optimizer files were pruned stops the resume instead.
 2. The run's settings haven't changed. Resuming the ablation in the main run's folder,
    or with different data, would otherwise continue silently from the wrong weights.
 3. The batch order is the same. The dataset reshuffles at every epoch end with seed + epoch,
@@ -58,7 +59,13 @@ def latest_complete_checkpoint(output_dir):
         missing = [f for f in REQUIRED_CHECKPOINT_FILES if not os.path.isfile(os.path.join(path, f))]
         if not missing:
             return path
-        logger.warning(f"Skipping {path}: missing {', '.join(missing)} (interrupted save, or pruned)")
+        if "trainer_state.json" in missing:   # written last: this save was cut off; the one before is fine
+            logger.warning(f"Skipping {path}: the save was interrupted (no trainer_state.json)")
+            continue
+        # A finished checkpoint with files removed. Resuming from an older one would retrain over it.
+        raise ValueError(f"{path} lacks {', '.join(missing)} (pruned?), so training can't continue from it, "
+                         f"and resuming from an older checkpoint would overwrite it. Use a new RUN_DIR, or "
+                         f"move the pruned checkpoints out of {output_dir}.")
     return None
 
 
@@ -124,12 +131,17 @@ def prepare_resume(run_dir, train_dataset, config):
     as resume_from_checkpoint, or None for a fresh start."""
     if not run_dir:
         return None
+    if os.path.isfile(os.path.join(run_dir, "training_config.yaml")) and os.getenv("RESUME_ANYWAY", "0") != "1":
+        # train*.py writes this at the top of the run folder only after the final save
+        raise ValueError(f"{run_dir} holds a finished run; resuming would train past it and overwrite the "
+                         f"final model. Use a new RUN_DIR (RESUME_ANYWAY=1 to do it anyway).")
     checkpoint = latest_complete_checkpoint(run_dir)
     if checkpoint is None:
         if os.path.isdir(run_dir) and any(_CKPT_RE.match(n) for n in os.listdir(run_dir)):
             raise ValueError(f"{run_dir} has checkpoint folders but none can be resumed (each lacks one of "
                              f"{', '.join(REQUIRED_CHECKPOINT_FILES)}). Starting over there would overwrite "
                              f"them; use a new RUN_DIR.")
+        logger.info(f"No checkpoint in {run_dir}: starting a new run there")
         return None
     check_resume_config(checkpoint, config)
     epoch = replay_epoch_shuffle(train_dataset, checkpoint)

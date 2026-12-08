@@ -42,18 +42,32 @@ class _Data:
 def test_resumes_from_newest_complete_checkpoint(tmp_path):
     _ckpt(tmp_path, 900)
     _ckpt(tmp_path, 1000, epoch=2.3)
-    _ckpt(tmp_path, 1100, files=("trainable_state.pt", "optimizer.pt"))      # interrupted save
+    _ckpt(tmp_path, 1100, files=("trainable_state.pt", "optimizer.pt"))      # save cut off: no trainer_state
     data = _Data()
     ckpt = resume.prepare_resume(str(tmp_path), data, OmegaConf.create(CFG))
     assert os.path.basename(ckpt) == "checkpoint-1000"
     assert data.calls == [2]                                                  # epoch 2's shuffle replayed
 
 
+def test_a_pruned_newer_checkpoint_stops_the_resume(tmp_path):
+    _ckpt(tmp_path, 1000)
+    _ckpt(tmp_path, 2500, files=("trainer_state.json", "trainable_state.pt"))  # optimizer pruned after the run
+    with pytest.raises(ValueError, match="would overwrite it"):
+        resume.prepare_resume(str(tmp_path), _Data(), OmegaConf.create(CFG))
+
+
+def test_a_finished_run_is_not_resumed(tmp_path):
+    _ckpt(tmp_path, 3700)
+    OmegaConf.save(OmegaConf.create(CFG), tmp_path / "training_config.yaml")   # written after the final save
+    with pytest.raises(ValueError, match="finished run"):
+        resume.prepare_resume(str(tmp_path), _Data(), OmegaConf.create(CFG))
+
+
 def test_fresh_start_and_refusals(tmp_path):
     assert resume.prepare_resume(None, _Data(), OmegaConf.create(CFG)) is None
     assert resume.prepare_resume(str(tmp_path / "new"), _Data(), OmegaConf.create(CFG)) is None
     _ckpt(tmp_path, 100, files=("trainer_state.json", "trainable_state.pt"))  # optimizer pruned
-    with pytest.raises(ValueError, match="none can be resumed"):
+    with pytest.raises(ValueError, match="pruned"):
         resume.prepare_resume(str(tmp_path), _Data(), OmegaConf.create(CFG))
 
 
@@ -92,3 +106,9 @@ def test_load_from_checkpoint_checks_tensor_names(tmp_path):
     torch.save({"1.weight": trainable["1.weight"]}, tmp_path / "trainable_state.pt")
     with pytest.raises(ValueError, match="missing"):
         CustomTrainer._load_from_checkpoint(stub, str(tmp_path))
+
+
+def test_only_interrupted_saves_means_nothing_to_resume(tmp_path):
+    _ckpt(tmp_path, 100, files=("trainable_state.pt",))       # cut off before trainer_state.json
+    with pytest.raises(ValueError, match="none can be resumed"):
+        resume.prepare_resume(str(tmp_path), _Data(), OmegaConf.create(CFG))

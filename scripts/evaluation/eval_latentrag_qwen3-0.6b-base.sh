@@ -11,10 +11,11 @@
 # Results go to RUN_OR_CHECKPOINT_DIR/evaluation_output/ (LATENCY=1: evaluation_with_step_wise_time_output/) (one JSON per eval file; existing files are skipped).
 # Env: RETRIEVER_URL (default http://127.0.0.1:8001), EVAL_FILES (Python-style list).
 set -e
-# resolve the run folder against where you are, before the cd to the repo root
+# the run folder may be relative to where you are, or to the repo root (checked in that order)
 RUN_ARG="${1:-}"
 if [ -n "$RUN_ARG" ] && [ -d "$RUN_ARG" ]; then RUN_ARG="$(cd "$RUN_ARG" && pwd)"; fi
 cd "$(dirname "$0")/../.."
+if [ -n "$RUN_ARG" ] && [ -d "$RUN_ARG" ]; then RUN_ARG="$(cd "$RUN_ARG" && pwd)"; fi
 PYTHONPATH="${PYTHONPATH:+$PYTHONPATH:}$(pwd)/src"; export PYTHONPATH
 export WANDB_MODE="${WANDB_MODE:-offline}"
 export USE_WANDB="${USE_WANDB:-false}"  # evaluate.py otherwise calls the online wandb API on import

@@ -52,17 +52,17 @@ def test_headline_numbers_in_the_readme():
     """The percentages quoted in prose follow from results/."""
     macro = {r["system"]: r for r in read_csv("full_eval_macro.csv")}
     lat = {r["system"]: r for r in read_csv("latency_macro.csv")}
-    lr, ct = num(macro["LatentRAG-0.6B, final"]["em"]), num(macro["Control (explicit), final"]["em"])
-    t_lr, t_ct = num(lat["LatentRAG-0.6B"]["total"]), num(lat["Control (explicit)"]["total"])
-    c = lat["Control (explicit)"]
+    lr, ct = num(macro["LatentRAG, final"]["em"]), num(macro["Control, final"]["em"])
+    t_lr, t_ct = num(lat["LatentRAG"]["total"]), num(lat["Control"]["total"])
+    c = lat["Control"]
     readme = open(DOCS[0], encoding="utf-8").read()
-    assert f"{lr / ct:.0%}" == "93%" and "93% of the explicit control's exact match" in readme
+    assert f"{lr / ct:.0%}" == "93%" and "93% of the control's exact match" in readme
     assert f"{t_ct / t_lr:.1f}" == "4.5" and "4.5× faster" in readme
-    assert round(1 - num(macro["LatentRAG-0.6B, final"]["seconds_per_question"])
-                 / num(macro["Control (explicit), final"]["seconds_per_question"]), 2) == 0.78
+    assert round(1 - num(macro["LatentRAG, final"]["seconds_per_question"])
+                 / num(macro["Control, final"]["seconds_per_question"]), 2) == 0.78
     assert f"{(num(c['thoughts']) + num(c['queries'])) / t_ct:.0%}" == "87%"
-    assert f"{num(lat['LatentRAG-0.6B']['thoughts']) + num(lat['LatentRAG-0.6B']['queries']):.2f}" == "0.18"
-    assert f"{lr / num(macro['Teacher, Search-R1 7B']['em']):.0%}" == "80%"
+    assert f"{num(lat['LatentRAG']['thoughts']) + num(lat['LatentRAG']['queries']):.2f}" == "0.18"
+    assert f"{lr / num(macro['Teacher (Search-R1 7B)']['em']):.0%}" == "80%"
 
 
 def test_figures_exist_and_are_shown():

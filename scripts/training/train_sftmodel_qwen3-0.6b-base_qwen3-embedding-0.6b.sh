@@ -3,9 +3,9 @@
 #   RUN_DIR=/path/to/run bash scripts/training/train_sftmodel_qwen3-0.6b-base_qwen3-embedding-0.6b.sh [hydra overrides...]
 # Rerunning with the same RUN_DIR resumes from its latest checkpoint.
 set -e
-# a relative RUN_DIR means relative to where you ran this, so resolve it before the cd
-if [ -n "$RUN_DIR" ]; then mkdir -p "$RUN_DIR" && RUN_DIR="$(cd "$RUN_DIR" && pwd)"; export RUN_DIR; fi
 cd "$(dirname "$0")/../.."
+# a relative RUN_DIR is relative to the repo root (wherever you run this from)
+case "$RUN_DIR" in ""|/*) ;; *) RUN_DIR="$(pwd)/$RUN_DIR"; export RUN_DIR ;; esac
 PYTHONPATH="${PYTHONPATH:+$PYTHONPATH:}$(pwd)/src"; export PYTHONPATH
 export WANDB_PROJECT="latentrag"
 export WANDB_MODE="${WANDB_MODE:-offline}"

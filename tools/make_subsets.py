@@ -76,9 +76,10 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("--src", default=data_path("reasoning_steps"),
                    help="released trajectories (<dataset>/train/<file>.json)")
-    p.add_argument("--name", default=TEACHER_FILE,
-                   help="trajectory file name to read in each train folder (default: the Search-R1 7B "
-                        "teacher's, which is what the training script reads)")
+    p.add_argument("--name", default="*.json",
+                   help="trajectory files to read in each train folder (glob). The default, every file, is "
+                        f"what we ran; training reads only {TEACHER_FILE.split('_qwen3')[0]}_*, so "
+                        f"--name '{TEACHER_FILE}' skips files it would never use")
     p.add_argument("--per-file", type=int, default=10250, help="trajectories sampled per train file")
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--corpus", default=data_path("corpus", "wiki18_100w.jsonl"))

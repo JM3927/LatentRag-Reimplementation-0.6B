@@ -30,12 +30,12 @@ COLORS = {
 }
 GREY = "#666666"
 STAGES = [  # (csv column, label, colour)
-    ("prefill", "Read prompt", "#c8c8c8"),
+    ("prefill", "Read input", "#c8c8c8"),
     ("thoughts", "Thoughts", "#e8622a"),
     ("queries", "Search queries", "#f2a600"),
     ("retrieval", "Retrieval", "#00a888"),
     ("answer", "Answer", "#8c8c8c"),
-    ("decode_latents", "Decode latents to text", "#6a4ce2"),
+    ("decode_latents", "Decode to text (optional)", "#6a4ce2"),
 ]
 WIDTH = 7.2      # inches; fills the README column
 SIZES = (10, 9, 8)
@@ -81,10 +81,10 @@ def _cell(s, bold=False):
 def tables():
     """Markdown for every results table in README.md, keyed by name."""
     out = {}
-    bold_systems = {"Control (explicit), final", "LatentRAG-0.6B, final"}
+    bold_systems = {"Control, final", "LatentRAG, final"}
     rows = read_csv("full_eval_macro.csv")
     out["full_eval_macro"] = _md_table(
-        ["System", "EM", "F1", "Search success", "Teacher overlap", "Retrieval steps", "s / question"],
+        ["System", "EM", "F1", "Search success", "Teacher overlap", "Search rounds", "s / question"],
         [[_cell(r["system"], r["system"] in bold_systems)] +
          [_cell(r[k]) for k in ("em", "f1", "search_success", "teacher_overlap", "retrieval_steps",
                                  "seconds_per_question")] for r in rows])
@@ -93,7 +93,7 @@ def tables():
         ["System"] + DATASET_NAMES, [[r["system"]] + [_cell(r[k]) for k in DATASET_COLS] for r in rows])
     rows = read_csv("latency_macro.csv")
     out["latency_macro"] = _md_table(
-        ["System", "Read prompt", "Thoughts", "Queries", "Retrieval", "Answer", "Decode latents", "**Total**", "EM"],
+        ["System", "Read input", "Thoughts", "Queries", "Retrieval", "Answer", "Decode to text", "**Total**", "EM"],
         [[r["system"]] + [_cell(r[k]) for k in ("prefill", "thoughts", "queries", "retrieval", "answer",
                                                 "decode_latents")]
          + [_cell(r["total"], True), _cell(r["em"])] for r in rows])
@@ -113,7 +113,7 @@ def tables():
           r["recall_at_3_pq_only"]] for r in rows])
     rows = read_csv("training_main_run.csv")
     out["training_main_run"] = _md_table(
-        ["Held-out metric", "Start", "Step 1,800", "End (3,798)"],
+        ["Validation metric", "Start", "Step 1,800", "End (3,798)"],
         [[r["metric"], r["start"], r["step_1800"], f"**{r['end_3798']}**"] for r in rows])
     return out
 
@@ -141,13 +141,13 @@ def _style():
 def fig_accuracy_vs_latency(plt):
     macro = {r["system"]: r for r in read_csv("full_eval_macro.csv")}
     lat = {r["system"]: r for r in read_csv("latency_macro.csv")}
-    teacher_em = num(macro["Teacher, Search-R1 7B"]["em"])
+    teacher_em = num(macro["Teacher (Search-R1 7B)"]["em"])
     points = [  # label, latency row, accuracy row, colour, label offset (points)
-        ("Naive RAG", "Naive RAG", "Naive RAG, Qwen3-0.6B", COLORS["Naive RAG"], (8, -4)),
-        ("LatentRAG-0.6B", "LatentRAG-0.6B", "LatentRAG-0.6B, final", COLORS["LatentRAG"], (8, -14)),
-        ("LatentRAG + decoding\nlatents to text", "LatentRAG + latent decoding", "LatentRAG-0.6B, final",
+        ("Naive RAG", "Naive RAG", "Naive RAG", COLORS["Naive RAG"], (8, -4)),
+        ("LatentRAG", "LatentRAG", "LatentRAG, final", COLORS["LatentRAG"], (8, -14)),
+        ("LatentRAG, also decoding\nits slots to text", "LatentRAG + decoding to text", "LatentRAG, final",
          COLORS["LatentRAG"], (8, -22)),
-        ("Explicit control", "Control (explicit)", "Control (explicit), final", COLORS["Control"], (0, 12)),
+        ("Control (writes text)", "Control", "Control, final", COLORS["Control"], (0, 12)),
     ]
     fig, ax = plt.subplots(figsize=(WIDTH, 3.6))
     ax.axhline(teacher_em, color=COLORS["Teacher"], lw=1, ls=(0, (4, 3)), zorder=1)
@@ -155,7 +155,7 @@ def fig_accuracy_vs_latency(plt):
             color=GREY, fontsize=SIZES[1])
     for label, lrow, arow, color, off in points:
         x, y = num(lat[lrow]["total"]), num(macro[arow]["em"])
-        hollow = "decoding" in label
+        hollow = "text" in lrow
         ax.scatter([x], [y], s=60, color="white" if hollow else color, edgecolor=color, lw=1.6, zorder=3)
         ha = "right" if off[0] < 0 else "center" if off[0] == 0 else "left"
         ax.annotate(f"{label}\n{y:.3f} EM, {x:.2f} s", (x, y), xytext=off, textcoords="offset points",
@@ -164,14 +164,14 @@ def fig_accuracy_vs_latency(plt):
     ax.set_ylim(0.10, 0.47)
     ax.set_xlabel("Seconds per question (one at a time, 8 GB GPU)")
     ax.set_ylabel("Exact match (7-dataset average)")
-    ax.set_title("LatentRAG keeps 93% of the explicit control's accuracy at 22% of its latency")
+    ax.set_title("LatentRAG keeps 93% of the control's accuracy at 22% of its time per question")
     return fig
 
 
 def fig_latency_breakdown(plt):
     rows = {r["system"]: r for r in read_csv("latency_macro.csv")}
-    order = ["Naive RAG", "LatentRAG-0.6B", "LatentRAG + latent decoding", "Control (explicit)"]
-    labels = ["Naive RAG", "LatentRAG-0.6B", "LatentRAG + decoding\nlatents to text", "Explicit control"]
+    order = ["Naive RAG", "LatentRAG", "LatentRAG + decoding to text", "Control"]
+    labels = ["Naive RAG", "LatentRAG", "LatentRAG + decoding\nits slots to text", "Control"]
     fig, ax = plt.subplots(figsize=(WIDTH, 2.9))
     for yi, name in enumerate(order):
         left = 0.0
@@ -191,7 +191,7 @@ def fig_latency_breakdown(plt):
     handles = [plt.Rectangle((0, 0), 1, 1, color=c) for _, _, c in STAGES]
     ax.legend(handles, [lab for _, lab, _ in STAGES], ncol=3, loc="lower right",
               bbox_to_anchor=(1.0, 1.0), handlelength=1.0, columnspacing=1.2, borderaxespad=0.2)
-    c = rows["Control (explicit)"]
+    c = rows["Control"]
     share = (num(c["thoughts"]) + num(c["queries"])) / num(c["total"])
     ax.set_title(f"Writing thoughts and queries as text is {share:.0%} of the control's time",
                  pad=44)
@@ -201,12 +201,12 @@ def fig_latency_breakdown(plt):
 def fig_em_by_dataset(plt):
     rows = {r["system"]: r for r in read_csv("full_eval_em_by_dataset.csv")}
     series = [  # row, label, colour, marker, filled
-        ("Teacher, Search-R1 7B", "Search-R1 7B teacher", COLORS["Teacher"], "o", False),
-        ("Control (explicit), final", "Explicit control", COLORS["Control"], "s", True),
-        ("LatentRAG-0.6B, final", "LatentRAG-0.6B", COLORS["LatentRAG"], "o", True),
-        ("Naive RAG, Qwen3-0.6B", "Naive RAG", COLORS["Naive RAG"], "D", True),
+        ("Teacher (Search-R1 7B)", "Search-R1 7B teacher", COLORS["Teacher"], "o", False),
+        ("Control, final", "Control", COLORS["Control"], "s", True),
+        ("LatentRAG, final", "LatentRAG", COLORS["LatentRAG"], "o", True),
+        ("Naive RAG", "Naive RAG", COLORS["Naive RAG"], "D", True),
     ]
-    lr, ct = rows["LatentRAG-0.6B, final"], rows["Control (explicit), final"]
+    lr, ct = rows["LatentRAG, final"], rows["Control, final"]
     gaps = {d: num(lr[d]) - num(ct[d]) for d in DATASET_COLS}
     worst = min(gaps, key=gaps.get)
     others = max(abs(g) for d, g in gaps.items() if d != worst)
@@ -236,8 +236,8 @@ def fig_em_by_dataset(plt):
 def fig_checkpoints(plt):
     rows = read_csv("full_eval_macro.csv")
     fig, ax = plt.subplots(figsize=(WIDTH, 3.3))
-    series = [("Control", "Explicit control", COLORS["Control"], "s"),
-              ("LatentRAG", "LatentRAG-0.6B", COLORS["LatentRAG"], "o"),
+    series = [("Control", "Control", COLORS["Control"], "s"),
+              ("LatentRAG", "LatentRAG", COLORS["LatentRAG"], "o"),
               ("Ablation", "LatentRAG without\nthe decoding loss", COLORS["Ablation"], "^")]
     for model, label, color, marker in series:
         pts = sorted((step, num(r["em"])) for r in rows

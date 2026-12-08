@@ -177,13 +177,16 @@ class IVFPQRetriever:
     # ---- core search -------------------------------------------------------------
     @staticmethod
     def _unit(q):
+        """L2-normalized float32 rows. Rows that can't be normalized (zero, NaN or inf) come back
+        as zeros; use _bad_rows to find them."""
         q = np.atleast_2d(np.ascontiguousarray(q, dtype=np.float32))
         norms = np.linalg.norm(q, axis=1, keepdims=True)
-        bad = ~np.isfinite(norms[:, 0]) | (norms[:, 0] == 0)
-        if bad.any():
-            # a zero or NaN vector can't be normalized; FAISS would silently return nothing
-            raise ValueError(f"query {int(np.flatnonzero(bad)[0])} has zero or non-finite norm")
-        return q / norms
+        ok = np.isfinite(norms) & (norms > 0)
+        return np.where(ok, q / np.where(ok, norms, 1.0), 0.0).astype(np.float32)
+
+    @staticmethod
+    def _bad_rows(q):
+        return ~np.any(q != 0, axis=1)
 
     def search(self, q, top_k, nprobe=None, rerank=True):
         """q: (n, dim) float32, unit-norm. Returns (scores, ids), each (n, top_k), best first."""
@@ -215,10 +218,20 @@ class IVFPQRetriever:
                 for srow, irow in zip(scores, ids)]
 
     def _retrieve(self, q, top_k, start_time):
-        results = []
-        for b in range(0, len(q), self.batch_size):
-            scores, ids = self.search(self._unit(q[b:b + self.batch_size]), top_k)
-            results.extend(self._to_items(scores, ids))
+        q = self._unit(q)
+        bad = self._bad_rows(q)
+        if bad.any():
+            # One broken query (e.g. a NaN embedding) gets no passages, as with the original
+            # server, instead of failing the whole request and with it the eval file.
+            logger.warning(f"{int(bad.sum())} of {len(q)} queries have a zero or non-finite vector; "
+                           f"returning no passages for them")
+        results = [[] for _ in range(len(q))]
+        good = np.flatnonzero(~bad)
+        for b in range(0, len(good), self.batch_size):
+            rows = good[b:b + self.batch_size]
+            scores, ids = self.search(q[rows], top_k)
+            for r, items in zip(rows, self._to_items(scores, ids)):
+                results[r] = items
         return RetrieverOutput(results=results, start_time=start_time, end_time=time.perf_counter())
 
     # ---- same interface as TorchRetriever --------------------------------------------
