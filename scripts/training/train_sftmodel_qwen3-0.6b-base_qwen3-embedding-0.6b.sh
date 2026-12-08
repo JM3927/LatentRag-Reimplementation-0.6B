@@ -3,8 +3,10 @@
 #   RUN_DIR=/path/to/run bash scripts/training/train_sftmodel_qwen3-0.6b-base_qwen3-embedding-0.6b.sh [hydra overrides...]
 # Rerunning with the same RUN_DIR resumes from its latest checkpoint.
 set -e
+# a relative RUN_DIR means relative to where you ran this, so resolve it before the cd
+if [ -n "$RUN_DIR" ]; then mkdir -p "$RUN_DIR" && RUN_DIR="$(cd "$RUN_DIR" && pwd)"; export RUN_DIR; fi
 cd "$(dirname "$0")/../.."
-export PYTHONPATH=$PYTHONPATH:$(pwd)/src
+PYTHONPATH="${PYTHONPATH:+$PYTHONPATH:}$(pwd)/src"; export PYTHONPATH
 export WANDB_PROJECT="latentrag"
 export WANDB_MODE="${WANDB_MODE:-offline}"
 # 8 GB GPU: reduce fragmentation (variable-length batches)
@@ -25,7 +27,7 @@ TRAIN_FILES="['nq/train/${DATA_TAG}_${RETRIEVER_CONFIG}_maxturns_4_topk_3_negk_1
 
 torchrun --rdzv-endpoint 127.0.0.1:12347 \
   --nnodes 1 --nproc_per_node 1 src/train_sft.py \
-  --config-path $(pwd)/config \
+  --config-path "$(pwd)/config" \
   --config-name ${MODEL_CONFIG} \
   "+data.data_tag='${DATA_TAG}'" \
   "+data.data_path='${DATA_PATH}'" \

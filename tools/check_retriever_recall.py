@@ -1,11 +1,15 @@
-"""Recall check for the IVF-PQ retriever against exact search (Qwen3-0.6B port).
+"""Recall check for the IVF-PQ retriever against exact search.
 
-Ground truth: brute-force inner product over all 21M normalized shard vectors on the GPU
-(what the original TorchRetriever returns). Compares IVFPQRetriever top-k at several
-nprobe values, with and without exact re-ranking. Pass mark from the action list:
-recall@3 >= 0.95 at the server's settings.
+Ground truth: brute-force inner product over all 21M normalized shard vectors on the GPU,
+in fp32 (the original TorchRetriever does the same in fp16, so near-ties can differ).
+Compares IVFPQRetriever's top-k at several nprobe values, with and without exact
+re-ranking. Pass mark: recall@3 >= 0.95 at the server's settings.
 
-  python check_retriever_recall.py --n 500
+    python tools/check_retriever_recall.py --n 1000 --seed 1     # ~2 min, needs the GPU briefly
+
+By default the queries are eval-set questions encoded by the base encoder: what the
+control and Naive RAG send. LatentRAG sends embeddings from its own fine-tuned encoder;
+to check those, save them as an (n, dim) .npy file and pass --embeddings.
 """
 import argparse
 import json
@@ -17,10 +21,9 @@ import time
 import numpy as np
 import torch
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "src"))
+from _common import CONFIG_DIR, data_path, enter_repo_root  # noqa: E402  (puts src/ on sys.path)
 from hydra import compose, initialize_config_dir  # noqa: E402
 
-from retriever.encoder import Encoder  # noqa: E402
 from retriever.ivfpq_retriever import IVFPQRetriever  # noqa: E402
 
 p = argparse.ArgumentParser()
@@ -30,31 +33,43 @@ p.add_argument("--nprobes", default="256,512,1024,2048")
 p.add_argument("--candidates", default=None,
                help="re-rank candidate counts to sweep (default: the config value)")
 p.add_argument("--seed", type=int, default=0)
-p.add_argument("--out", default="data/corpus/ivfpq/recall_check.json")
+p.add_argument("--embeddings", default=None,
+               help=".npy of (n, dim) query embeddings to check instead of encoding eval questions")
+p.add_argument("--qa-dir", default=data_path("qa_data"))
+p.add_argument("--out", default=data_path("corpus", "ivfpq", "recall_check.json"))
 args = p.parse_args()
+args.qa_dir, args.out = os.path.abspath(args.qa_dir), os.path.abspath(args.out)
+if args.embeddings:
+    args.embeddings = os.path.abspath(args.embeddings)
+enter_repo_root()   # the server config's index and corpus paths are relative to the repo root
 
-with initialize_config_dir(config_dir=os.path.abspath("config"), version_base=None):
+with initialize_config_dir(config_dir=CONFIG_DIR, version_base=None):
     cfg = compose(config_name="retriever_server_ivfpq")
 
 # ---- queries: questions from the eval sets, equal share each ---------------------------
-sources = ["nq/test", "hotpotqa/dev", "2wikimultihopqa/dev", "musique/dev", "popqa/test"]
-rng = random.Random(args.seed)
-queries = []
-for s in sources:
-    with open(f"data/qa_data/{s}.jsonl") as f:
-        qs = [json.loads(line)["question"] for line in f]
-    queries += rng.sample(qs, args.n // len(sources))
-print(f"{len(queries)} queries from {', '.join(sources)}")
-
 ret = IVFPQRetriever(cfg)
-ret.set_encoder(Encoder.load(cfg, trainable=False, use_lora=False))
-q = ret._unit(ret.encode_queries(queries))
+if args.embeddings:
+    sources = [os.path.basename(args.embeddings)]
+    q = ret._unit(np.load(args.embeddings))
+    print(f"{len(q)} query embeddings from {args.embeddings}")
+else:
+    from retriever.encoder import Encoder
+    sources = ["nq/test", "hotpotqa/dev", "2wikimultihopqa/dev", "musique/dev", "popqa/test"]
+    rng = random.Random(args.seed)
+    queries = []
+    for s in sources:
+        with open(os.path.join(args.qa_dir, f"{s}.jsonl")) as f:
+            qs = [json.loads(line)["question"] for line in f]
+        queries += rng.sample(qs, args.n // len(sources))
+    print(f"{len(queries)} queries from {', '.join(sources)}")
+    ret.set_encoder(Encoder.load(cfg, trainable=False, use_lora=False))
+    q = ret._unit(ret.encode_queries(queries))
+    ret.encoder.base_model.to("cpu")  # free GPU for the brute-force pass
+    torch.cuda.empty_cache()
 dev = "cuda"
-ret.encoder.base_model.to("cpu")  # free GPU for the brute-force pass
-torch.cuda.empty_cache()
 
 # ---- exact top-k over all shards --------------------------------------------------------
-K = 10
+K = max(10, args.k)
 t = time.time()
 qt = torch.from_numpy(q).to(dev)
 best_s = torch.full((len(q), K), -float("inf"), device=dev)

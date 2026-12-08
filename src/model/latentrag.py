@@ -583,7 +583,7 @@ class LatentRAG(nn.Module):
                                             for chunk_items in sublist for chunk_item in chunk_items])
 
             # subquery embeddings
-            if reference_cache is not None:  # precomputed by build_reference_cache.py
+            if reference_cache is not None:  # precomputed by tools/build_reference_cache.py
                 flat_subquery_embeddings = reference_cache.subqueries(flat_subqueries, device=self.base_model.device)
             else:
                 flat_subquery_embeddings = self.reference_encoder.single_batch_encode(flat_subqueries, is_query=True, return_tensors=True)

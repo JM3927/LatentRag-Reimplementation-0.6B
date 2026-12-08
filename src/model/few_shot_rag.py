@@ -352,6 +352,7 @@ class Few_Shot_RAG(nn.Module):
         past_key_values = outputs.past_key_values
         end_token_id = torch.argmax(outputs.logits[0:1, -1:, :], dim=-1,keepdim=False)
         end_token = self.tokenizer.decode([end_token_id.item()], skip_special_tokens=False)
+        metadata['end_token_id'] = end_token_id.item()
 
         return past_key_values, metadata, end_token
     
@@ -382,14 +383,22 @@ class Few_Shot_RAG(nn.Module):
         answer_generation_start_time = time.perf_counter()
         # Qwen3 port fix: the prefill pass already predicted the answer's first token (end_token), and
         # _text_generation_with_kv_cache returns only the tokens after its input (and overwrites
-        # end_token with the last one), so keep it and prepend it to the answer
-        first_token = end_token
-        response, past_key_values, metadata, end_token = self._text_generation_with_kv_cache(
-            prompt=end_token, 
-            past_key_values=past_key_values, 
-            max_gen_tokens=self.max_gen_tokens,
-            stop_token_ids=self.stop_token_ids)
-        response = first_token + response
+        # end_token with the last one), so keep it and prepend it to the answer.
+        first_token, first_token_id = end_token, metadata.get('end_token_id')
+        prompt_tokens = metadata['prompt_tokens']
+        if first_token_id == self.tokenizer.eos_token_id or first_token_id in self.stop_token_ids:
+            # The answer ends before it starts (EOS or a newline token). The accuracy path
+            # (generate) stops here with an empty answer, so do the same instead of generating on.
+            response, completion_tokens = "", 1
+        else:
+            response, past_key_values, gen_metadata, end_token = self._text_generation_with_kv_cache(
+                prompt=end_token,
+                past_key_values=past_key_values,
+                max_gen_tokens=self.max_gen_tokens,
+                stop_token_ids=self.stop_token_ids)
+            response = first_token + response
+            completion_tokens = 1 + gen_metadata['completion_tokens']
+        metadata = {'prompt_tokens': prompt_tokens, 'completion_tokens': completion_tokens}
         answer_generation_end_time = time.perf_counter()
         answer_generation_total_time = answer_generation_end_time - answer_generation_start_time
 

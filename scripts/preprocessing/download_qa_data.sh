@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-cd ../..
+cd "$(dirname "$0")/../.."  # repo root, wherever this is run from
 
 # set up python environment
 source scripts/common_settings.sh

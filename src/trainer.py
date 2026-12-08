@@ -12,7 +12,6 @@ from transformers.utils import (
 )
 if is_accelerate_available():
     from accelerate.utils import DistributedType
-# from deepspeed.runtime.zero.partition_parameters import GatheredParameters
 
 
 import logging
@@ -145,7 +144,10 @@ class CustomTrainer(Trainer):
         missing = trainable - set(state)
         if missing:
             raise ValueError(f"{len(missing)} trainable tensors missing from {path}, e.g. {sorted(missing)[:3]}")
-        model.load_state_dict(state, strict=False)
+        result = model.load_state_dict(state, strict=False)  # frozen weights are "missing" by design
+        if result.unexpected_keys:
+            raise ValueError(f"{len(result.unexpected_keys)} tensors in {path} don't belong to this model, "
+                             f"e.g. {result.unexpected_keys[:3]}; was the checkpoint made with another config?")
         logger.info(f"Loaded {len(state)} trainable tensors from {path}")
 
     def compute_loss(self, model, inputs, return_outputs=False, num_items_in_batch=None):

@@ -15,7 +15,16 @@ import time
 use_wandb = os.getenv("USE_WANDB", "true").lower() == "true"
 if use_wandb:
     import wandb
-    api = wandb.Api()
+# Created on first use: wandb.Api() needs a logged-in account, and creating it at import
+# made every eval crash on machines without one, even when nothing is uploaded.
+api = None
+
+
+def _wandb_api():
+    global api
+    if api is None:
+        api = wandb.Api()
+    return api
 
 from model.searchr1 import SearchR1
 from model.latentrag import LatentRAG
@@ -435,7 +444,7 @@ def main(config: DictConfig):
             try:
                 wandb_run_path = wandb_url.split('wandb.ai/')[1].split('/runs/')
                 wandb_run_path = wandb_run_path[0] + '/' + wandb_run_path[1]
-                run = api.run(wandb_run_path)
+                run = _wandb_api().run(wandb_run_path)
                 eval_results = run.config["evaluate_based_on_reasoning_steps"] if 'evaluate_based_on_reasoning_steps' in run.config else {}
                 name = os.path.splitext(os.path.basename(save_path))[0]
                 eval_results[name] = {

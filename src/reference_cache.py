@@ -2,7 +2,7 @@
 
 The frozen reference encoder only turns subquery texts and passage texts into
 fixed target vectors. On an 8 GB GPU, keeping that third 0.6B model resident
-runs out of memory, so build_reference_cache.py computes the targets once and
+runs out of memory, so tools/build_reference_cache.py computes the targets once and
 training reads them from here instead.
 
 - Passages: rows of the released wiki-18 index shards (the same frozen
@@ -31,12 +31,18 @@ class ReferenceEmbeddingCache:
         missing = [f for f in need if not os.path.isfile(os.path.join(path, f))]
         if missing:
             raise FileNotFoundError(
-                f"Reference cache at {path} is missing {missing}; build it with build_reference_cache.py "
+                f"Reference cache at {path} is missing {missing}; build it with tools/build_reference_cache.py "
                 f"or set retriever.reference_cache_path=null to use the reference encoder on the GPU")
-        self.meta = json.load(open(os.path.join(path, "meta.json")))
+        with open(os.path.join(path, "meta.json")) as f:
+            self.meta = json.load(f)
+        cos = self.meta.get("check", {}).get("cosine_mean")
+        if cos is not None and cos < 0.99 and not self.meta.get("forced", False):
+            raise ValueError(f"Reference cache at {path} failed its build check (mean cosine {cos} < 0.99): "
+                             f"its passage vectors don't match the reference encoder. Rebuild it.")
         self.passage_ids = np.load(os.path.join(path, "passage_ids.npy"))
         self.passage_emb = np.load(os.path.join(path, "passage_emb.npy"), mmap_mode="r")
-        texts = json.load(open(os.path.join(path, "subqueries.json")))
+        with open(os.path.join(path, "subqueries.json")) as f:
+            texts = json.load(f)
         self.subquery_index = {t: i for i, t in enumerate(texts)}
         self.subquery_emb = np.load(os.path.join(path, "subquery_emb.npy"), mmap_mode="r")
         extra_path = os.path.join(path, "extra_passages.pt")

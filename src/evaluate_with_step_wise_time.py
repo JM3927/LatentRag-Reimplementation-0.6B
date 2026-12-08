@@ -15,7 +15,16 @@ import time
 use_wandb = os.getenv("USE_WANDB", "true").lower() == "true"
 if use_wandb:
     import wandb
-    api = wandb.Api()
+# Created on first use: wandb.Api() needs a logged-in account, and creating it at import
+# made every eval crash on machines without one, even when nothing is uploaded.
+api = None
+
+
+def _wandb_api():
+    global api
+    if api is None:
+        api = wandb.Api()
+    return api
 
 from model.searchr1 import SearchR1
 from model.autorefine import AutoRefine
@@ -29,6 +38,7 @@ from retriever.encoder import Encoder
 # from retriever.faiss_retriever_gpu import FaissRetriever, EmptyRetriever
 from retriever.torch_retriever_gpu import TorchRetriever, EmptyRetriever
 from retriever.rest_retriever import RESTRetriever
+from eval_files import output_filename, sample_dataset
 from utils import calculate_em_score, calculate_cover_em_score, calculate_f1_score, calculate_search_success_score, flatten_list, unflatten_list
 
 logger = logging.getLogger(__name__)
@@ -158,20 +168,13 @@ def main(config: DictConfig):
         )
         data_paths.append(data_path)
 
-        file_prefix = 'EVAL'
-        if config.data.get('sampling', -1) > 0:
-            file_prefix += f"_sampled_{config.data.sampling}"
-        if config.get('batch_subquery_decoding', False):
-            file_prefix += "_batch_subquery_decoding"
-        # batch_size = config.data.batch_size
-        batch_size = 1 # fix batch_size to 1 for recording request latency per sample
-        file_prefix += f"_bs{batch_size}"
-        if config.vllm.get('use_vllm', False):
-            file_prefix += "_use_vllm"
-        save_filename = file_prefix + '_' + eval_filepath.replace('/', '_')
-        # for debug
-        if os.getenv("DEBUG_MODE", "false").lower() == "true":
-            save_filename = f'DEBUG_{save_filename}'
+        save_filename = output_filename(
+            eval_filepath,
+            sampling=config.data.get('sampling', -1),
+            batch_subquery_decoding=config.get('batch_subquery_decoding', False),
+            batch_size=1,  # fixed to 1 for recording request latency per sample
+            use_vllm=config.vllm.get('use_vllm', False),
+            debug=os.getenv("DEBUG_MODE", "false").lower() == "true")
 
         results_save_path = os.path.join(
             config.data.save_path,
@@ -221,9 +224,8 @@ def main(config: DictConfig):
         split = 'none'
         dataset = load_dataset("json", data_files={split: data_path})[split]
         if config.data.get('sampling', -1) > 0:
-            sampling = min(config.data.sampling, len(dataset))
-            dataset = dataset.shuffle(seed=42).select(range(sampling))
-            logger.info(f"Using {sampling} samples from {data_path}")
+            dataset = sample_dataset(dataset, config.data.sampling)
+            logger.info(f"Using {len(dataset)} samples from {data_path}")
 
         results = []
         num_prompt_tokens = 0
@@ -354,7 +356,7 @@ def main(config: DictConfig):
             try:
                 wandb_run_path = wandb_url.split('wandb.ai/')[1].split('/runs/')
                 wandb_run_path = wandb_run_path[0] + '/' + wandb_run_path[1]
-                run = api.run(wandb_run_path)
+                run = _wandb_api().run(wandb_run_path)
                 eval_results = run.config["evaluate_with_step_wise_time"] if 'evaluate_with_step_wise_time' in run.config else {}
                 name = os.path.splitext(os.path.basename(save_path))[0]
                 eval_results[name] = {
