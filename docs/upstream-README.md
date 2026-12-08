@@ -1,6 +1,6 @@
 # The authors' original README
 
-This is the README of the official LatentRAG code (commit `c2a3680`), unchanged except that image paths now point one folder up and this note was added. It describes their setup: Qwen2.5-7B, two 94 GB GPUs, the full GPU retrieval index. For the Qwen3-0.6B port, see the [main README](../README.md).
+This is the README of the official LatentRAG code (commit `c2a3680`), unchanged except that image and license paths now point one folder up and this note was added. It describes their setup: Qwen2.5-7B, two 94 GB GPUs, the full GPU retrieval index. For the Qwen3-0.6B port, see the [main README](../README.md).
 
 Two things have changed since it was written: `huggingface-cli download` is now `hf download` in the huggingface_hub version this repo pins, and the [port's install instructions](../README.md#install) differ from `install.sh`.
 
@@ -212,5 +212,5 @@ This work uses datasets from [FlashRAG](https://github.com/RUC-NLPIR/FlashRAG), 
 
 ## License
 
-This repository, as well as the finetuned model weights on [Hugging Face](https://huggingface.co/collections/zhengyijia142/latentrag-models), are released under the [MIT License](LICENSE).
+This repository, as well as the finetuned model weights on [Hugging Face](https://huggingface.co/collections/zhengyijia142/latentrag-models), are released under the [MIT License](../LICENSE).
 

@@ -1,5 +1,6 @@
 import itertools
 import json
+import os
 
 import pytest
 
@@ -55,3 +56,20 @@ def test_find_eval_outputs(tmp_path, capsys):
     assert list(find_eval_outputs(str(tmp_path), sampling=200, require_all=False)) == ["nq"]
     with pytest.raises(SystemExit, match="no eval file for triviaqa"):
         find_eval_outputs(str(tmp_path), sampling=200)
+
+
+def test_find_eval_outputs_filters(tmp_path):
+    for f in EVAL_FILES:
+        _touch(tmp_path, output_filename(f, sampling=-1))                          # full test set
+        _touch(tmp_path, output_filename(f, sampling=1000))
+        _touch(tmp_path, output_filename(f, sampling=1000, batch_subquery_decoding=True))
+    _touch(tmp_path, "EVAL_bs1_nq_train.jsonl")                                     # not an eval split
+    full = find_eval_outputs(str(tmp_path), sampling=0)
+    assert os.path.basename(full["nq"]) == "EVAL_bs1_nq_test.jsonl"
+    assert find_eval_outputs(str(tmp_path), sampling=-1) == full
+    plain = find_eval_outputs(str(tmp_path), sampling=1000)                       # decoding runs left out
+    assert os.path.basename(plain["nq"]) == "EVAL_sampled_1000_bs1_nq_test.jsonl"
+    dec = find_eval_outputs(str(tmp_path), sampling=1000, batch_subquery_decoding=True)
+    assert "batch_subquery_decoding" in os.path.basename(dec["nq"])
+    with pytest.raises(SystemExit, match="more than one"):
+        find_eval_outputs(str(tmp_path), sampling=1000, batch_subquery_decoding=None)

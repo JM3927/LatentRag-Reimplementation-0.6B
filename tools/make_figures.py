@@ -5,7 +5,9 @@
 
 results/*.csv hold the numbers reported in README.md (from data/runs/ on the training
 machine; tools/summarize_eval.py regenerates the eval ones). Edit a CSV, rerun this script,
-paste the tables, and the README and figures stay in step; tests/test_results.py checks it.
+paste the tables, and the README and figures stay in step; tests/test_results.py checks the
+tables. Figure titles that quote numbers compute them from the CSVs, and axis limits follow
+the data. Rows are looked up by the system labels listed in tools/summarize_eval.py.
 Needs only matplotlib and numpy.
 """
 import argparse
@@ -42,6 +44,7 @@ SIZES = (10, 9, 8)
 
 
 FINAL_STEP = 3798  # 3 epochs x 1,266 optimizer steps
+STEPS_PER_EPOCH = FINAL_STEP / 3
 MODEL_PREFIXES = ["Teacher", "Control", "LatentRAG", "Ablation", "Naive RAG", "Direct"]
 
 
@@ -59,6 +62,16 @@ def model_and_step(system):
 def read_csv(name):
     with open(os.path.join(RESULTS, name), newline="") as f:
         return list(csv.DictReader(f))
+
+
+def _by_system(name, *labels):
+    """{label: row} for a results CSV, with a clear error when a label the figures need is missing."""
+    rows = {r["system"]: r for r in read_csv(name)}
+    missing = [x for x in labels if x not in rows]
+    if missing:
+        raise SystemExit(f"results/{name} has no row for {missing}; the figures look rows up by these exact "
+                         f"labels (see tools/summarize_eval.py)")
+    return rows
 
 
 def num(s):
@@ -139,8 +152,9 @@ def _style():
 
 
 def fig_accuracy_vs_latency(plt):
-    macro = {r["system"]: r for r in read_csv("full_eval_macro.csv")}
-    lat = {r["system"]: r for r in read_csv("latency_macro.csv")}
+    macro = _by_system("full_eval_macro.csv", "Teacher (Search-R1 7B)", "Naive RAG", "LatentRAG, final",
+                       "Control, final")
+    lat = _by_system("latency_macro.csv", "Naive RAG", "LatentRAG", "LatentRAG + decoding to text", "Control")
     teacher_em = num(macro["Teacher (Search-R1 7B)"]["em"])
     points = [  # label, latency row, accuracy row, colour, label offset (points)
         ("Naive RAG", "Naive RAG", "Naive RAG", COLORS["Naive RAG"], (8, -4)),
@@ -149,6 +163,8 @@ def fig_accuracy_vs_latency(plt):
          COLORS["LatentRAG"], (8, -22)),
         ("Control (writes text)", "Control", "Control, final", COLORS["Control"], (0, 12)),
     ]
+    xs = [num(lat[lrow]["total"]) for _, lrow, _, _, _ in points]
+    ys = [num(macro[arow]["em"]) for _, _, arow, _, _ in points]
     fig, ax = plt.subplots(figsize=(WIDTH, 3.6))
     ax.axhline(teacher_em, color=COLORS["Teacher"], lw=1, ls=(0, (4, 3)), zorder=1)
     ax.text(0.02, teacher_em + 0.008, f"Search-R1 7B teacher, {teacher_em:.3f}", ha="left", va="bottom",
@@ -160,17 +176,20 @@ def fig_accuracy_vs_latency(plt):
         ha = "right" if off[0] < 0 else "center" if off[0] == 0 else "left"
         ax.annotate(f"{label}\n{y:.3f} EM, {x:.2f} s", (x, y), xytext=off, textcoords="offset points",
                     ha=ha, va="bottom" if off[1] > 0 else "top", fontsize=SIZES[1], color="#222222")
-    ax.set_xlim(0, 2.1)
-    ax.set_ylim(0.10, 0.47)
+    ax.set_xlim(0, max(xs) * 1.18)
+    ax.set_ylim(max(0.0, min(ys) - 0.06), max(max(ys), teacher_em) + 0.04)
     ax.set_xlabel("Seconds per question (one at a time, 8 GB GPU)")
     ax.set_ylabel("Exact match (7-dataset average)")
-    ax.set_title("LatentRAG keeps 93% of the control's accuracy at 22% of its time per question")
+    em_share = num(macro["LatentRAG, final"]["em"]) / num(macro["Control, final"]["em"])
+    time_share = num(lat["LatentRAG"]["total"]) / num(lat["Control"]["total"])
+    ax.set_title(f"LatentRAG keeps {em_share:.0%} of the control's accuracy at {time_share:.0%} of its time "
+                 f"per question")
     return fig
 
 
 def fig_latency_breakdown(plt):
-    rows = {r["system"]: r for r in read_csv("latency_macro.csv")}
     order = ["Naive RAG", "LatentRAG", "LatentRAG + decoding to text", "Control"]
+    rows = _by_system("latency_macro.csv", *order)
     labels = ["Naive RAG", "LatentRAG", "LatentRAG + decoding\nits slots to text", "Control"]
     fig, ax = plt.subplots(figsize=(WIDTH, 2.9))
     for yi, name in enumerate(order):
@@ -186,7 +205,7 @@ def fig_latency_breakdown(plt):
     ax.set_yticks(range(len(order)), labels)
     ax.tick_params(axis="y", length=0)
     ax.spines["left"].set_visible(False)
-    ax.set_xlim(0, 2.0)
+    ax.set_xlim(0, max(num(rows[n]["total"]) for n in order) * 1.12)
     ax.set_xlabel("Seconds per question, by stage (7-dataset average, 100 questions each)")
     handles = [plt.Rectangle((0, 0), 1, 1, color=c) for _, _, c in STAGES]
     ax.legend(handles, [lab for _, lab, _ in STAGES], ncol=3, loc="lower right",
@@ -199,13 +218,13 @@ def fig_latency_breakdown(plt):
 
 
 def fig_em_by_dataset(plt):
-    rows = {r["system"]: r for r in read_csv("full_eval_em_by_dataset.csv")}
     series = [  # row, label, colour, marker, filled
         ("Teacher (Search-R1 7B)", "Search-R1 7B teacher", COLORS["Teacher"], "o", False),
         ("Control, final", "Control", COLORS["Control"], "s", True),
         ("LatentRAG, final", "LatentRAG", COLORS["LatentRAG"], "o", True),
         ("Naive RAG", "Naive RAG", COLORS["Naive RAG"], "D", True),
     ]
+    rows = _by_system("full_eval_em_by_dataset.csv", *[s[0] for s in series])
     lr, ct = rows["LatentRAG, final"], rows["Control, final"]
     gaps = {d: num(lr[d]) - num(ct[d]) for d in DATASET_COLS}
     worst = min(gaps, key=gaps.get)
@@ -221,7 +240,7 @@ def fig_em_by_dataset(plt):
     ax.set_yticks(ys, DATASET_NAMES)
     ax.tick_params(axis="y", length=0)
     ax.spines["left"].set_visible(False)
-    ax.set_xlim(0, 0.66)
+    ax.set_xlim(0, max(num(rows[r][d]) for r, *_ in series for d in DATASET_COLS) * 1.06)
     ax.set_ylim(-0.6, len(ys) - 0.4)
     ax.set_xlabel("Exact match (1,000 sampled questions per dataset; Bamboogle 125)")
     ax.legend(ncol=4, loc="lower left", bbox_to_anchor=(0.0, 1.0), handletextpad=0.3, columnspacing=1.2,
@@ -236,13 +255,17 @@ def fig_em_by_dataset(plt):
 def fig_checkpoints(plt):
     rows = read_csv("full_eval_macro.csv")
     fig, ax = plt.subplots(figsize=(WIDTH, 3.3))
+    curves = {}
     series = [("Control", "Control", COLORS["Control"], "s"),
               ("LatentRAG", "LatentRAG", COLORS["LatentRAG"], "o"),
               ("Ablation", "LatentRAG without\nthe decoding loss", COLORS["Ablation"], "^")]
     for model, label, color, marker in series:
         pts = sorted((step, num(r["em"])) for r in rows
                      for m, step in [model_and_step(r["system"])] if m == model and step)
+        if not pts:
+            continue
         xs, ys = zip(*pts)
+        curves[model] = (xs, ys)
         ax.plot(xs, ys, color=color, lw=1.8, marker=marker, ms=6, zorder=3)
         below_line = model == "Ablation"   # keep its label off the Naive RAG reference line
         ax.annotate(label, (xs[-1], ys[-1]), xytext=(8, 4 if below_line else 0), textcoords="offset points",
@@ -250,12 +273,22 @@ def fig_checkpoints(plt):
     naive = num(next(r["em"] for r in rows if model_and_step(r["system"])[0] == "Naive RAG"))
     ax.axhline(naive, color=COLORS["Naive RAG"], lw=1, ls=(0, (4, 3)), zorder=1)
     ax.text(1300, naive + 0.008, f"Naive RAG, {naive:.3f}", color=GREY, fontsize=SIZES[1], va="bottom")
-    ax.set_xticks([1300, 2500, 3798], ["1,300\n(~1 epoch)", "2,500\n(~2 epochs)", "3,798\n(3 epochs)"])
-    ax.set_xlim(1050, 4700)
-    ax.set_ylim(0, 0.42)
+    steps = sorted({x for xs, _ in curves.values() for x in xs})
+    ax.set_xticks(steps, [f"{x:,}\n(~{round(x / STEPS_PER_EPOCH)} epoch{'' if round(x / STEPS_PER_EPOCH) == 1 else 's'})"
+                          for x in steps])
+    ax.set_xlim(steps[0] - 0.2 * (steps[-1] - steps[0]), steps[-1] + 0.5 * (steps[-1] - steps[0]))
+    ax.set_ylim(0, max(y for _, ys in curves.values() for y in ys) * 1.12)
     ax.set_xlabel("Optimizer step (16 trajectories each)")
     ax.set_ylabel("Exact match (7-dataset average)")
-    ax.set_title("LatentRAG keeps improving through epoch 3; without the decoding loss it lags far behind")
+    claims = []   # the title states only what the numbers show
+    lr = curves.get("LatentRAG")
+    if lr and len(lr[1]) > 1 and all(b > a for a, b in zip(lr[1], lr[1][1:])):
+        claims.append(f"LatentRAG keeps improving through step {lr[0][-1]:,}")
+    ab = curves.get("Ablation")
+    if lr and ab and all(y < 0.7 * dict(zip(*lr)).get(x, 0) for x, y in zip(*ab)):
+        claims.append("without the decoding loss it lags far behind")
+    title = "; ".join(claims) if claims else "Exact match by training step"
+    ax.set_title(title[0].upper() + title[1:])
     return fig
 
 
@@ -305,10 +338,13 @@ def draw(names=None, out_dir=ASSETS):
 
 
 def main(argv=None):
+    global RESULTS
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("--tables", action="store_true", help="print the README tables instead of drawing")
     p.add_argument("--out", default=ASSETS)
+    p.add_argument("--results", default=RESULTS, help="folder of results CSVs (default: results/)")
     args = p.parse_args(argv)
+    RESULTS = args.results
     if args.tables:
         for name, md in tables().items():
             print(f"<!-- table: {name} -->\n{md}\n")

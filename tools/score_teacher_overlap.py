@@ -58,12 +58,16 @@ def overlap_for_file(path, teacher_dir):
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("eval_dir")
-    p.add_argument("--sampling", type=int, default=None, help="only files from this ++data.sampling run")
+    p.add_argument("--sampling", type=int, default=None,
+                   help="only files from this ++data.sampling run (0: runs on the full files)")
     p.add_argument("--teacher-dir", default=data_path("reasoning_steps"))
     p.add_argument("--allow-partial", action="store_true", help="average over the datasets present")
+    p.add_argument("--batch-subquery-decoding", action="store_true",
+                   help="score the BATCH_LATENT_DECODING=true run (in a latency folder holding both)")
     args = p.parse_args(argv)
 
-    files = find_eval_outputs(args.eval_dir, sampling=args.sampling, require_all=not args.allow_partial)
+    files = find_eval_outputs(args.eval_dir, sampling=args.sampling, require_all=not args.allow_partial,
+                              batch_subquery_decoding=args.batch_subquery_decoding)
     if not files:
         sys.exit(f"no eval files in {args.eval_dir}")
     rows = {name: overlap_for_file(f, args.teacher_dir) for name, f in files.items()}

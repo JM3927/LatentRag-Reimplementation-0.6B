@@ -28,15 +28,21 @@ _CKPT_RE = re.compile(r"^checkpoint-(\d+)$")
 # starts a fresh AdamW and restarts the learning-rate warmup.
 REQUIRED_CHECKPOINT_FILES = ("trainer_state.json", "trainable_state.pt", "optimizer.pt", "scheduler.pt")
 
-# Settings that must match for a resume to continue the same run.
+# Settings that must match for a resume to continue the same run: what goes into the
+# model, the data and its split and order, and the optimizer and learning-rate schedule.
+# Logging, saving and evaluation settings may change. A key missing on both sides compares
+# equal, so adding a key here doesn't block resuming older runs.
 RESUME_KEYS = {
     "model": None,              # whole section
     "custom_training": None,    # whole section (decode_thought / decode_subquery, loss weights, ...)
-    "data": ["train_files", "max_seq_length", "min_seq_length", "batch_size", "split_train_eval_set",
+    "data": ["train_files", "data_dir", "max_seq_length", "min_seq_length", "batch_size", "n_bins",
+             "split_train_eval_set", "num_eval_samples", "num_train_samples", "title_in_first_line",
              "filter_em_correct", "filter_cover_em_correct", "filter_llm_judge_correct"],
-    "training": ["num_train_epochs", "learning_rate", "warmup_steps", "gradient_accumulation_steps",
-                 "per_device_train_batch_size", "seed", "lr_scheduler_type"],
-    "retriever": ["encoder_name_or_path", "reference_cache_path", "share_encoder", "encoder_trainable"],
+    "training": ["num_train_epochs", "max_steps", "learning_rate", "lr_scheduler_type", "lr_scheduler_kwargs",
+                 "warmup_steps", "warmup_ratio", "weight_decay", "max_grad_norm", "optim", "adam_beta1",
+                 "adam_beta2", "adam_epsilon", "gradient_accumulation_steps", "per_device_train_batch_size",
+                 "seed"],
+    "retriever": ["encoder_name_or_path", "reference_cache_path", "share_encoder", "encoder_trainable", "top_k"],
 }
 
 
@@ -74,6 +80,10 @@ def _pick(cfg, section, keys):
     if sec is None:
         return None
     sec = OmegaConf.to_container(sec, resolve=True) if OmegaConf.is_config(sec) else dict(sec)
+    if section == "data" and sec.get("data_path"):
+        # The data folder's name (e.g. reasoning_steps_subset20k vs reasoning_steps_correct), not its
+        # full path, so moving the repo or the data disk doesn't block a resume.
+        sec["data_dir"] = os.path.basename(os.path.normpath(str(sec["data_path"])))
     if keys is None:
         return sec
     return {k: sec.get(k) for k in keys}

@@ -1,5 +1,6 @@
 # `ruff check` covers the port's code (tools/, tests/ and the files the port added to src/).
-# The authors' files get the pyflakes rules only: `ruff check --select F src`.
+# The authors' files are kept free of pyflakes errors except unused variables (F841, 26 left):
+#   ruff check --config 'include = ["src/**/*.py"]' --select F --ignore F841 src
 line-length = 120
 target-version = "py310"
 include = ["tools/**/*.py", "tests/**/*.py", "src/eval_files.py", "src/resume.py", "src/reference_cache.py",

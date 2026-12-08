@@ -72,8 +72,11 @@ The cosine rows are the real test. The KL and top-1 rows score random subqueries
 
 ```bash
 python tools/build_reference_cache.py --src data/reasoning_steps_correct --out data/reference_cache/correct_qwen3-embedding-0.6b
-# then train with retriever.reference_cache_path=data/reference_cache/correct_qwen3-embedding-0.6b
+DATA_PATH=$PWD/data/reasoning_steps_correct RUN_DIR=data/runs/full bash scripts/training/train_latentrag_qwen3-0.6b-base_qwen3-embedding-0.6b.sh \
+    retriever.reference_cache_path=data/reference_cache/correct_qwen3-embedding-0.6b
 ```
+
+`DATA_PATH` picks the training files; the cache only supplies their target vectors.
 
 ## Retrieval server: IVF-PQ with exact re-ranking
 
@@ -210,5 +213,5 @@ Direct's answers are often full sentences (median 13 words on NQ), which costs i
 - **Clean-machine GPU run.** The pinned install was checked on a clean CPU-only Linux machine (imports and tests). A full GPU training or eval run on a fresh machine hasn't been done.
 - **Validation split of the control.** LatentRAG's and the control's loaders each hold out 256 trajectories after their own length filter, so the two validation sets could differ by one trajectory. This only affects the validation curves, not the test results.
 - **Answer loss vs alignment.** The answer loss on the validation set stopped improving around step 1,400 while alignment kept improving. A future run could weight alignment higher.
-- **Full data.** Training on all correct trajectories instead of the 20k subset needs its own reference cache, and time grows with the data (16.75 h for 20k × 3 epochs).
+- **Full data.** Training on all correct trajectories instead of the 20k subset needs `DATA_PATH` and its own reference cache ([recipe above](#gpu-memory-the-reference-embedding-cache)), and time grows with the data (16.75 h for 20k × 3 epochs).
 - **Gradient scaling at epoch ends.** The authors' `training_step` divides the loss by the configured accumulation steps. The last update of each epoch has only 3 micro-batches (20,243 mod 16), so its gradient is scaled by 3/16. That affects 3 of 3,798 updates.

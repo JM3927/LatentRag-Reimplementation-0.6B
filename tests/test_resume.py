@@ -87,8 +87,23 @@ def test_refuses_to_resume_another_run(tmp_path, monkeypatch):
     assert resume.prepare_resume(str(tmp_path), _Data(), ablation) is not None
     monkeypatch.delenv("RESUME_ANYWAY")
     moved = OmegaConf.create(CFG)          # paths and logging may change; the run stays the same
-    moved.data.data_path, moved.training.logging_steps = "/new/place", 50
+    moved.data.data_path, moved.training.logging_steps = "/new/disk/place/", 50
     assert resume.config_differences(OmegaConf.create(CFG), moved) == []
+
+
+@pytest.mark.parametrize("section,key,value", [
+    ("data", "data_path", "/old/reasoning_steps_correct"),   # another training set
+    ("data", "num_eval_samples", 512),                       # another train/validation split
+    ("data", "n_bins", 50),                                  # another batch order
+    ("training", "max_steps", 2500),                         # another learning-rate schedule
+    ("training", "weight_decay", 0.1),
+    ("retriever", "top_k", 5),
+])
+def test_settings_that_change_the_run_are_caught(section, key, value):
+    changed = OmegaConf.create(CFG)
+    OmegaConf.update(changed, f"{section}.{key}", value, force_add=True)
+    diffs = resume.config_differences(OmegaConf.create(CFG), changed)
+    assert any(d.startswith(f"{section}.{'data_dir' if key == 'data_path' else key}:") for d in diffs), diffs
 
 
 def test_load_from_checkpoint_checks_tensor_names(tmp_path):

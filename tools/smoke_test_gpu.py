@@ -1,8 +1,11 @@
 """GPU smoke test: can this card run the LLM half of a training step?
 
-Runs Qwen3-0.6B-Base with LoRA and gradient checkpointing through 4 forward/backward
-passes on two random 3,000-token sequences (the training length limit), and prints the
-time per step and the peak memory. No data needed; the model downloads on first use.
+Runs Qwen3-0.6B-Base with LoRA and gradient checkpointing, as training does, through 4
+forward/backward passes of the language-model loss (including the 151k-word output layer,
+which takes most of the memory) on one random 3,000-token sequence: the training micro-batch
+and length limit. Prints the time per step and the peak memory. It leaves out the embedding
+model, the adapter and their losses, so a full training step needs somewhat more. No data
+needed; the model downloads on first use.
 
     python tools/smoke_test_gpu.py
 """
@@ -13,7 +16,7 @@ import time
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("--model", default="Qwen/Qwen3-0.6B-Base")
-    p.add_argument("--batch", type=int, default=2)
+    p.add_argument("--batch", type=int, default=1)
     p.add_argument("--length", type=int, default=3000)
     p.add_argument("--steps", type=int, default=4)
     args = p.parse_args(argv)
@@ -36,8 +39,7 @@ def main(argv=None):
     for i in range(args.steps):
         torch.cuda.synchronize()
         t = time.time()
-        h = m.base_model.model.model(input_ids=x).last_hidden_state
-        h.float().pow(2).mean().backward()
+        m(input_ids=x, labels=x).loss.backward()   # next-token loss over the full vocabulary
         torch.cuda.synchronize()
         print(f"step {i}: {time.time() - t:.2f} s")
     print(f"peak memory {torch.cuda.max_memory_allocated() / 1e9:.2f} GB")

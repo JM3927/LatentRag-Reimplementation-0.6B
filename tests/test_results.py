@@ -39,7 +39,8 @@ def test_macro_average_is_the_mean_of_the_datasets(prefix, total_col):
     assert {r["system"] for r in per} == set(macro)
     for r in per:
         mean = sum(num(r[d]) for d in DATASET_COLS) / len(DATASET_COLS)
-        assert abs(mean - num(macro[r["system"]][total_col])) <= 0.0006, r["system"]
+        # both the cells and the average are rounded to 3 decimals: up to 0.0005 each
+        assert abs(mean - num(macro[r["system"]][total_col])) <= 0.001 + 1e-9, r["system"]
 
 
 def test_latency_stages_fit_inside_the_total():

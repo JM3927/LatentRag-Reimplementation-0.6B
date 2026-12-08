@@ -86,13 +86,22 @@ def parse_output_filename(name):
     }
 
 
-def find_eval_outputs(eval_dir, sampling=None, datasets=DATASETS, require_all=True):
-    """Map dataset -> output file in eval_dir, for runs with the given sampling.
+EXPECTED_SPLIT = {f.split("/")[0]: f.split("/")[1].removesuffix(".jsonl") for f in EVAL_FILES}
 
-    Exits with a message (SystemExit) when a dataset has more than one matching file
-    (e.g. a folder holding both a 200- and a 1,000-question run and no --sampling),
-    or, with require_all, when one of `datasets` has none. Files that don't look like
-    evaluate*.py outputs are listed, never silently dropped.
+
+def find_eval_outputs(eval_dir, sampling=None, datasets=DATASETS, require_all=True, batch_subquery_decoding=False):
+    """Map dataset -> output file in eval_dir.
+
+    Filters:
+      sampling                 None: any run; 0: only runs on the full file (no ++data.sampling);
+                               N > 0: only ++data.sampling=N runs (-1 counts as 0)
+      batch_subquery_decoding  False (default): runs without latent decoding to text; True: only
+                               runs with it (BATCH_LATENT_DECODING=true); None: either
+    For the 7 eval sets only the eval split counts (e.g. nq/test, not nq/train).
+
+    Exits with a message (SystemExit) when a dataset still has more than one matching file, or,
+    with require_all, when one of `datasets` has none. Files that don't look like evaluate*.py
+    outputs are listed, never silently dropped.
     """
     if not os.path.isdir(eval_dir):
         raise SystemExit(f"{eval_dir} is not a folder")
@@ -104,18 +113,27 @@ def find_eval_outputs(eval_dir, sampling=None, datasets=DATASETS, require_all=Tr
         if info is None:
             ignored.append(name)
             continue
-        if sampling is not None and info["sampling"] != sampling:
+        if EXPECTED_SPLIT.get(info["dataset"], info["split"]) != info["split"]:
+            continue
+        if sampling is not None and info["sampling"] != (sampling if sampling > 0 else None):
+            continue
+        if batch_subquery_decoding is not None and info["batch_subquery_decoding"] != batch_subquery_decoding:
             continue
         found.setdefault(info["dataset"], []).append(os.path.join(eval_dir, name))
     dupes = {d: fs for d, fs in found.items() if len(fs) > 1}
     if dupes:
         listing = "\n".join("  " + os.path.basename(f) for fs in dupes.values() for f in fs)
-        raise SystemExit(f"{eval_dir}: more than one eval file per dataset; pass --sampling N "
-                         f"to pick one run:\n{listing}")
+        raise SystemExit(f"{eval_dir}: more than one eval file per dataset. They differ in sampling, batch size "
+                         f"or vLLM use; pick one run with --sampling N (0 = the full file):\n{listing}")
     missing = [d for d in datasets if d not in found]
     if require_all and missing:
+        what = []
+        if sampling is not None:
+            what.append(f"sampling {sampling}" if sampling else "no sampling")
+        if batch_subquery_decoding is not None:
+            what.append(("with" if batch_subquery_decoding else "without") + " batch_subquery_decoding")
         raise SystemExit(f"{eval_dir}: no eval file for {', '.join(missing)}"
-                         f"{' with sampling ' + str(sampling) if sampling else ''}. "
+                         f"{' (' + ', '.join(what) + ')' if what else ''}. "
                          f"Finish the run, or pass --allow-partial to average over what's there.")
     if ignored:
         print(f"note: ignored {len(ignored)} file(s) in {eval_dir} that aren't eval outputs: "

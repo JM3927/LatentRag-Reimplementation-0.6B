@@ -172,7 +172,7 @@ We also fixed a bug in the authors' timing code: in the step-wise Naive RAG path
 ### Requirements
 
 - Linux x86_64 with an NVIDIA GPU and a driver for CUDA 12.8. We used one 8 GB card and 32 GB RAM. The pinned packages (vLLM, Triton, the CUDA wheels) don't install on macOS or Windows.
-- Disk: about 70 GB for the data, or about 62 GB if you only evaluate. Each training run needs up to 85 GB more, because the config saves a 2.2 GB checkpoint every 100 steps; delete the ones you don't need after the run.
+- Disk: about 70 GB for the data. Evaluation alone needs about 69 GB, or 62 GB without the teacher's scores and teacher overlap (step 3 below). Each training run needs up to 85 GB more, because the config saves a 2.2 GB checkpoint every 100 steps; delete the ones you don't need after the run.
 - Training needs the GPU to itself. The retrieval server needs about 5 GB RAM, plus 1.3 GB of GPU when it encodes text queries.
 
 ### Install
@@ -246,26 +246,37 @@ RUN_DIR=data/runs/ablation-nodecode bash scripts/training/train_latentrag_qwen3-
 
 - `tools/build_reference_cache.py` checks its output against a fresh encoding of 2,000 passages, and stops with an error if they don't match.
 - A relative `RUN_DIR` is relative to the repo root. To resume a run, stop it with Ctrl-C and rerun the same command with the same `RUN_DIR`. It continues from the newest complete checkpoint, with the same batch order. It refuses a folder whose checkpoints were trained with different settings (so the ablation can't continue the main run by mistake), and a folder whose run has finished.
-- To change a setting, add `key=value` at the end of the command. Keys that aren't in the config need a leading `+`.
+- To change a setting, add `key=value` at the end of the command. Use `++key=value` for a key that isn't in the config file, or that the script already sets (`data.data_path`, `data.train_files`, `retriever.corpus_path`).
+- To train on another set of trajectories, set `DATA_PATH` and point the reference cache at one built from it, e.g. for every correct trajectory (`make_subsets.py` without `--no-full`):
+  ```bash
+  python tools/build_reference_cache.py --src data/reasoning_steps_correct --out data/reference_cache/correct_qwen3-embedding-0.6b
+  DATA_PATH=$PWD/data/reasoning_steps_correct RUN_DIR=data/runs/full bash scripts/training/train_latentrag_qwen3-0.6b-base_qwen3-embedding-0.6b.sh \
+      retriever.reference_cache_path=data/reference_cache/correct_qwen3-embedding-0.6b
+  ```
 - The ablation keeps the main run's 3-epoch learning-rate schedule and is stopped at step 2,500. Don't train it for 2 epochs or set `max_steps`: the learning rate would then decay on a different schedule, and the comparison with the main run's checkpoints would mix that in.
-- `python tools/smoke_test_gpu.py` checks that your card can run the LLM half of a training step.
+- `python tools/smoke_test_gpu.py` runs the language model's half of a training step (LoRA, gradient checkpointing, one 3,000-token sequence, full-vocabulary loss) and prints the peak memory. A full step also runs the embedding model, so it needs somewhat more.
 
 ### Rebuild the tables and figures
 
 The numbers in this README live in `results/*.csv`.
 
-- `tools/summarize_eval.py` rebuilds `results/full_eval_*.csv` from the `evaluation_output/` folders, and `results/latency_*.csv` from the `evaluation_with_step_wise_time_output/` folders with `--latency`.
-- The teacher's row comes from `tools/teacher_row.py`.
-- The other CSVs (Gate 2, retriever recall, training curve) were typed in from the runs' logs. So were the blank cells for the baselines.
+- `tools/summarize_eval.py` updates `results/full_eval_*.csv` from `evaluation_output/` folders, and `results/latency_*.csv` from `evaluation_with_step_wise_time_output/` folders with `--latency`. It replaces the rows for the systems you give it and keeps every other row, so you can rebuild one system at a time. `--teacher-row` adds the teacher's row. The labels must be exactly the ones the tables use; the tool's `--help` lists them.
+- The Gate 2, retriever recall and training-curve CSVs were typed in from the runs' logs. So were the baselines' blank cells (their times came from batched runs).
 - `tools/make_figures.py` draws `assets/port/*.png` and prints this README's tables.
 
 ```bash
-python tools/summarize_eval.py --sampling 1000 --teacher-overlap --out results/full_eval \
+python tools/summarize_eval.py --sampling 1000 --teacher-overlap --teacher-row --out results/full_eval \
     "Control, final=data/runs/control/evaluation_output" \
     "LatentRAG, final=data/runs/main/evaluation_output"          # one LABEL=folder per system
+python tools/summarize_eval.py --latency --sampling 100 --out results/latency \
+    --decoding-label "LatentRAG + decoding to text" \
+    "LatentRAG=data/runs/main/evaluation_with_step_wise_time_output" \
+    "LatentRAG + decoding to text=data/runs/main/evaluation_with_step_wise_time_output"   # ...and Control, Naive RAG
 python tools/make_figures.py           # figures
 python tools/make_figures.py --tables  # Markdown tables to paste into this README
 ```
+
+LatentRAG's latency runs with and without `BATCH_LATENT_DECODING=true` write to the same folder; `--decoding-label` says which label reads which files.
 
 ### Tests
 
