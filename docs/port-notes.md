@@ -169,7 +169,7 @@ Direct's answers are often full sentences (median 13 words on NQ), which costs i
 - **An answer that ends at once.** If the first predicted token already ends the answer (EOS, or a token containing a newline such as ".\n"), the step-wise Naive RAG path now stops there, as the accuracy path does, instead of generating on.
 - The aggregated summaries (`full_eval_summary.json`, `latency_summary.json`) and the latency driver script (`data/runs/latency.sh`) are on the training machine under `data/runs/`. `tools/summarize_eval.py` rebuilds the accuracy and latency CSVs from the output folders directly; the Gate 2, recall and training-curve CSVs and the baselines' blank cells were typed in.
 - **Retrieval time and the server lock.** Since the refactor, the server starts its retrieval clock after it gets the lock, so time spent waiting behind another client no longer counts. With one client, as in all our runs, nothing changes.
-- **Broken query vectors.** A zero or NaN search vector gets no passages and a warning in the server log, as with the original server, rather than failing the whole request.
+- **Broken query vectors.** The IVF-PQ server gives a zero, NaN or inf search vector no passages and logs a warning; the other queries in the request are unaffected. This differs from the original server, which returns 3 arbitrary passages at score 0 for a zero vector and fails the whole request (HTTP 500) for NaN. Through `RESTRetriever`, a NaN or inf vector never reaches either server: `requests` refuses to encode it, so the eval stops with an error on the client side.
 
 ## Project log
 

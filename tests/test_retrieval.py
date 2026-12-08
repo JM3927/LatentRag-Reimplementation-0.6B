@@ -48,7 +48,11 @@ def test_shard_listing_ignores_strays_and_refuses_gaps(tmp_path):
     assert [os.path.basename(p) for p in list_shard_files(tmp_path)] == \
         ["shard_index_0000.npy", "shard_index_0001.npy", "shard_index_0002.npy"]
     os.remove(tmp_path / "shard_index_0001.npy")
-    with pytest.raises(FileNotFoundError, match="missing"):
+    with pytest.raises(FileNotFoundError, match="shard_index_0001.npy"):
+        list_shard_files(tmp_path)
+    os.remove(tmp_path / "shard_index_0000.npy")                 # a missing first shard too
+    np.save(tmp_path / "shard_index_0001.npy", np.zeros((2, 4), np.float16))
+    with pytest.raises(FileNotFoundError, match="shard_index_0000.npy"):
         list_shard_files(tmp_path)
     with pytest.raises(FileNotFoundError):
         list_shard_files(tmp_path / "nothing")
@@ -62,9 +66,28 @@ def test_build_refuses_saved_index_with_other_settings(built, tmp_path):
     os.remove(out / os.path.basename(index_path))
     with pytest.raises(SystemExit, match="built with nlist 16"):
         _build(cs, out, nlist=8)
+    with pytest.raises(SystemExit, match="m 8, not nlist 16, m 4"):
+        _build(cs, out, m=4)
 
 
-def test_build_resume_from_partial_equals_clean_build(built, tmp_path):
+def test_build_checks_a_partial_index_too(built, tmp_path):
+    cs, index_path = built
+    out = tmp_path / "ivfpq"
+    shutil.copytree(os.path.dirname(index_path), out)
+    partial = faiss.read_index(str(out / "trained.index"))
+    partial.add(build_ivfpq.unit(np.load(cs["shards"] / "shard_index_0000.npy")))
+    faiss.write_index(partial, str(out / "partial.index"))
+    os.remove(out / "trained.index")
+    os.remove(out / os.path.basename(index_path))
+    # a trained index made with --m 4 next to a partial made with --m 8
+    other = faiss.index_factory(cs["dim"], f"IVF{NLIST},PQ4", faiss.METRIC_INNER_PRODUCT)
+    other.train(cs["unit"])
+    faiss.write_index(other, str(out / "trained.index"))
+    with pytest.raises(SystemExit, match="partial.index was built with"):
+        _build(cs, out, m=4)
+
+
+def test_build_resume_from_partial_equals_clean_build(built, tmp_path, capsys):
     cs, index_path = built
     clean = faiss.read_index(index_path)
     # as if the build stopped after the first shard: trained.index and a 1-shard partial.index
@@ -74,7 +97,9 @@ def test_build_resume_from_partial_equals_clean_build(built, tmp_path):
     partial.add(build_ivfpq.unit(np.load(cs["shards"] / "shard_index_0000.npy")))
     faiss.write_index(partial, str(out / "partial.index"))
     os.remove(out / f"wiki18_ivf{NLIST}_pq{M}.index")
+    capsys.readouterr()
     resumed = faiss.read_index(_build(cs, out, save_every=1))
+    assert "resuming at shard 1" in capsys.readouterr().out          # shard 0 isn't added again
     q = cs["unit"][:20]
     for idx in (clean, resumed):
         faiss.extract_index_ivf(idx).nprobe = NLIST
@@ -169,7 +194,7 @@ def test_rest_server_matches_the_original_api(built, tmp_path):
     assert set(body["results"]) >= {"results", "start_time", "end_time"}
     assert isinstance(body["results"]["results"][0][0]["score"], float)
     zero = client.post("/retrieve", json={"queries": [[0.0] * cs["dim"]], "mode": "embedding"})
-    assert zero.status_code == 200 and zero.json()["results"]["results"] == [[]]   # as the original server
+    assert zero.status_code == 200 and zero.json()["results"]["results"] == [[]]   # no passages, no failure
     assert client.post("/retrieve", json={"queries": [[1.0] * (cs["dim"] + 1)], "mode": "embedding"}).status_code == 400
     assert client.post("/retrieve", json={"queries": ["q"], "mode": "text"}).status_code == 400   # no encoder
     assert client.post("/retrieve", json={"queries": ["q"], "mode": "other"}).json()["success"] is False
@@ -185,3 +210,60 @@ def test_recall_check_reads_the_embeddings_evaluate_saves(tmp_path):
         assert got.shape == (sum(len(q) for q in per_question), 4) and got[0, 0] == 1
     np.save(tmp_path / "plain.npy", np.ones((5, 4)))
     assert load_query_embeddings(tmp_path / "plain.npy").shape == (5, 4)
+
+
+
+def test_requests_larger_than_one_batch(built, tmp_path):
+    cs, index_path = built
+    ret = _retriever(cs, index_path, tmp_path)           # retrieval_batch_size 7
+    rows = list(range(0, 600, 30))                       # 20 queries: 3 batches
+    q = cs["unit"][rows].copy()
+    q[9] = 0                                             # a broken query in the second batch
+    out = ret.retrieve_with_embeddings(q, top_k=1)
+    assert [r[0].chunk_id if r else None for r in out.results] == \
+        [str(r) if i != 9 else None for i, r in enumerate(rows)]
+    ret.set_encoder(_StubEncoder(cs["unit"]))
+    text = ret.retrieve_with_text([f"row {r}" for r in rows], top_k=1)
+    assert [r[0].chunk_id for r in text.results] == [str(r) for r in rows]
+
+
+def test_rest_client_against_the_server(built, tmp_path, monkeypatch):
+    """RESTRetriever (what evaluate.py uses) talking to this server, through FastAPI's test client."""
+    import threading
+    import time
+
+    import requests
+    from fastapi.testclient import TestClient
+
+    import launch_retriever_server_ivfpq as server
+    from retriever.rest_retriever import RESTRetriever
+
+    cs, index_path = built
+    server.retriever = _retriever(cs, index_path, tmp_path)
+    server.retriever.set_encoder(_StubEncoder(cs["unit"]))
+    client = TestClient(server.app)
+    monkeypatch.setattr(requests, "get", lambda url, **kw: client.get(url.replace("http://test", ""), **kw))
+    monkeypatch.setattr(requests, "post", lambda url, **kw: client.post(url.replace("http://test", ""), **kw))
+    rest = RESTRetriever(OmegaConf.create({"retriever": {"retriever_tag": "qwen3-embedding-0.6b",
+                                                         "base_url": "http://test"}}))
+    emb = rest.retrieve_with_embeddings(cs["unit"][[11, 400]].astype(np.float16), top_k=2)   # as LatentRAG sends
+    assert [r[0].chunk_id for r in emb.results] == ["11", "400"]
+    txt = rest.retrieve_with_text(["row 42"], top_k=1)
+    assert txt.results[0][0].chunk_id == "42" and txt.results[0][0].text.endswith("passage number 42 é")
+    for out in (emb, txt):   # what evaluate.py reports as retrieval time
+        assert 0 <= out.end_time - out.start_time <= out.total_end_time - out.total_start_time
+
+    # time spent waiting for another client's lock is not retrieval time
+    held = threading.Event()
+
+    def hold_lock():
+        with server.retriever.lock:
+            held.set()
+            time.sleep(0.3)
+    t = threading.Thread(target=hold_lock)
+    t.start()
+    held.wait()
+    waited = rest.retrieve_with_embeddings(cs["unit"][[5]], top_k=1)
+    t.join()
+    assert waited.total_end_time - waited.total_start_time >= 0.25
+    assert waited.end_time - waited.start_time < 0.25

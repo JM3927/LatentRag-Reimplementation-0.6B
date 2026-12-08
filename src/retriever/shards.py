@@ -13,14 +13,16 @@ _SHARD_RE = re.compile(r"shard_index_(\d{4})\.npy$")
 
 
 def list_shard_files(folder):
-    """Paths of folder/shard_index_XXXX.npy, in numeric order. Raises if there are none,
-    or if the numbering has a gap (a missing shard would shift every later row)."""
+    """Paths of folder/shard_index_XXXX.npy, in numeric order. Raises if there are none, or if
+    the numbering doesn't run 0000, 0001, ... without a gap (a missing shard, the first one
+    included, would shift every later row)."""
     paths = [p for p in glob.glob(os.path.join(folder, "shard_index_*.npy")) if _SHARD_RE.search(p)]
     if not paths:
         raise FileNotFoundError(f"no shard_index_XXXX.npy files in {folder}")
     paths.sort(key=lambda p: int(_SHARD_RE.search(p).group(1)))
     numbers = [int(_SHARD_RE.search(p).group(1)) for p in paths]
-    if numbers != list(range(numbers[0], numbers[0] + len(numbers))):
-        gaps = sorted(set(range(numbers[0], numbers[-1] + 1)) - set(numbers))
-        raise FileNotFoundError(f"shards in {folder} are not numbered consecutively; missing {gaps[:5]}")
+    if numbers != list(range(len(numbers))):
+        gaps = sorted(set(range(numbers[-1] + 1)) - set(numbers))
+        raise FileNotFoundError(f"shards in {folder} must be numbered 0000, 0001, ... without gaps; "
+                                f"missing {[f'shard_index_{g:04d}.npy' for g in gaps[:5]]}")
     return paths

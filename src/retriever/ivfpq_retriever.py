@@ -221,8 +221,10 @@ class IVFPQRetriever:
         q = self._unit(q)
         bad = self._bad_rows(q)
         if bad.any():
-            # One broken query (e.g. a NaN embedding) gets no passages, as with the original
-            # server, instead of failing the whole request and with it the eval file.
+            # A query vector that can't be normalized gets no passages, and the other queries in
+            # the request still get theirs. (The original server returns k arbitrary passages at
+            # score 0 for a zero vector, and HTTP 500 for NaN. RESTRetriever can't send NaN or inf
+            # at all: requests refuses them before sending, so that error stays on the client.)
             logger.warning(f"{int(bad.sum())} of {len(q)} queries have a zero or non-finite vector; "
                            f"returning no passages for them")
         results = [[] for _ in range(len(q))]
