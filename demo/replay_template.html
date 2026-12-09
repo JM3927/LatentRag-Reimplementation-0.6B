@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LatentRAG Race Replay</title>
+<meta name="claude:search" content="A replay page that races LatentRAG against an explicit-reasoning control and Naive RAG on recorded questions, stage by stage at their measured speeds. Pick a question, press Play, and watch thoughts, searches, retrieved passages and answers appear on a shared clock. Looks like a timing board with three lanes of coloured stage bars above two step-by-step transcripts.">
+<style>
+/* VOICE work: a class demo shown after the slide deck, on a projector; plain, large and exact
+   IDEA the deck's slide 11 bar chart brought to life: three lanes on one clock, finish times and results at the line
+   PICTURE race lanes whose stage segments grow at each recorded run's measured speed
+   COLOUR the deck's: white ground, black ink, thoughts green #1B9E5A, queries blue #2F62E9, search orange #D9661F, prompt and answer grey #D9D9D9, slots read back pale green #A9DCC0
+   TYPE the deck's: bold Arial/Helvetica titles, Arial body
+   LAYOUT title, figures and question picker; the race full width; transcripts in two columns, one below 720px */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#111315);--ink:light-dark(#000000,#f2f2f2);--quiet:light-dark(#595959,#a6a6a6);--rule:light-dark(#d9d9d9,#2c2f33);--panel:light-dark(#f0f0f0,#1b1e21);--T:light-dark(#1B9E5A,#3cc47e);--Q:light-dark(#2F62E9,#6b93ff);--S:light-dark(#D9661F,#f08a45);--G:light-dark(#D9D9D9,#4a4e53);--R:light-dark(#A9DCC0,#2e5e45);--ok:light-dark(#1B9E5A,#3cc47e);--bad:light-dark(#c0392b,#ff7b6e)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:17px/1.5 Arial,Helvetica,"Liberation Sans",sans-serif;overflow-x:clip}
+h1,h2{font-weight:700;letter-spacing:-.01em;line-height:1.1;margin:0}
+h1{font-size:clamp(30px,4.2vw,46px);text-wrap:balance;max-width:30ch}
+.band{padding-block:clamp(22px,3vw,40px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.lede{color:var(--quiet);margin:12px 0 0;max-width:70ch}
+.slots{display:flex;gap:5px;flex-wrap:wrap;margin-top:18px}
+.slots i,.sq i{display:inline-block;width:16px;height:16px;border-radius:3px}
+.slots i.t,.sq i.t{background:var(--T)}
+.slots i.q,.sq i.q{background:var(--Q)}
+.slots i.gap{width:12px;background:none}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(11em,1fr));gap:10px 28px;margin-top:22px;padding-top:18px;border-top:1px solid var(--rule)}
+.fig b{display:block;font-size:clamp(26px,3vw,36px);line-height:1.1;white-space:nowrap}
+.fig span{color:var(--quiet);font-size:15px}
+.picker{display:flex;gap:8px;overflow-x:auto;padding:4px 2px 10px;margin-top:22px;scroll-snap-type:x mandatory}
+.chip{flex:none;display:flex;flex-direction:column;justify-content:flex-start;scroll-snap-align:start;max-width:250px;text-align:left;border:1px solid var(--rule);background:var(--bg);color:var(--ink);border-radius:6px;padding:9px 12px;font:15px/1.35 Arial,Helvetica,sans-serif;cursor:pointer;min-height:44px}
+.chip small{display:block;color:var(--quiet);font-size:13px}
+.chip[aria-pressed=true]{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.chip:focus-visible,button:focus-visible{outline:3px solid var(--Q);outline-offset:2px}
+.top{border-bottom:1px solid var(--rule)}
+.q{font-size:clamp(23px,2.6vw,31px);line-height:1.2;font-weight:700;margin:4px 0 6px;text-wrap:balance}
+.gold{color:var(--quiet)}
+.ctrl{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin:18px 0 8px}
+.btn{min-height:44px;padding:0 22px;border-radius:6px;border:0;background:var(--ink);color:var(--bg);font:700 17px Arial,Helvetica,sans-serif;cursor:pointer}
+.seg{display:inline-flex;border:1px solid var(--rule);border-radius:6px;overflow:hidden}
+.seg button{min-height:44px;padding:0 14px;border:0;background:transparent;color:var(--ink);font:16px Arial,Helvetica,sans-serif;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.tog{display:inline-flex;gap:8px;align-items:center;font-size:16px;min-height:44px;cursor:pointer}
+.tog input{width:20px;height:20px;accent-color:var(--ink)}
+.nav{margin-left:auto;display:flex;gap:8px}
+.nav button{min-width:44px;min-height:44px;border:1px solid var(--rule);border-radius:6px;background:var(--bg);color:var(--ink);font-size:20px;cursor:pointer}
+.race{margin-top:10px;border-top:1px solid var(--rule)}
+.lane{display:grid;grid-template-columns:10em minmax(0,1fr);gap:4px 14px;align-items:center;padding:14px 0;border-bottom:1px solid var(--rule)}
+.who{font-weight:700;font-size:18px;line-height:1.2}
+.who small{display:block;font-weight:400;font-size:13px;color:var(--quiet)}
+.clock{font-weight:700;font-size:clamp(21px,2.4vw,28px);line-height:1;font-variant-numeric:tabular-nums;white-space:nowrap}
+.track{position:relative;height:40px;background:var(--panel)}
+.sg{position:absolute;top:0;bottom:0}
+.fin{grid-column:2;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;font-size:16px;min-height:24px}
+.badge{font-weight:700;font-size:13px;white-space:nowrap}
+.badge.ok{color:var(--ok)}
+.badge.bad{color:var(--bad)}
+.axis{position:relative;height:22px;margin-left:calc(10em + 14px);color:var(--quiet);font-size:13px}
+.axis span{position:absolute;transform:translateX(-50%);white-space:nowrap;font-variant-numeric:tabular-nums}
+.axis span:first-child{transform:none}
+.axis span:last-child{transform:translateX(-100%)}
+.key{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:10px;color:var(--quiet);font-size:15px}
+.key i{display:inline-block;width:15px;height:15px;vertical-align:-2px;margin-right:6px}
+.note{margin-top:16px;padding:12px 16px;background:var(--panel);max-width:90ch}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px}
+.cols h2{font-size:23px;margin-bottom:10px}
+.cols h2 small{font-weight:400;font-size:15px;color:var(--quiet)}
+.step{display:none;padding:10px 0;border-top:1px solid var(--rule)}
+.step.on{display:block}
+.meta{font-size:13px;color:var(--quiet);margin-bottom:4px}
+.meta b{color:var(--ink)}
+.meta i.k{display:inline-block;width:10px;height:10px;margin-right:6px;vertical-align:0}
+.sq{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+.sq span{margin-left:8px;font-size:15px}
+.dec{display:block;margin-top:6px;padding-left:10px;border-left:3px solid var(--R);font-style:italic;color:var(--quiet)}
+.dec[hidden]{display:none}
+.say{font-size:17px}
+.ps{margin:4px 0 0;padding-left:18px;font-size:15px}
+.ps li{margin:2px 0}
+.ps span{color:var(--quiet)}
+.ans{font-size:20px;font-weight:700}
+.naive{margin-top:22px;padding-top:12px;border-top:1px solid var(--rule);color:var(--quiet)}
+.foot{color:var(--quiet);font-size:15px;border-top:1px solid var(--rule)}
+@media(max-width:600px){.slots{gap:4px}.slots i{width:12px;height:12px}.slots i.gap{width:8px}}
+@media(max-width:720px){.cols{grid-template-columns:minmax(0,1fr)}.lane{grid-template-columns:minmax(0,1fr)}.fin{grid-column:1}.axis{margin-left:0}.nav{margin-left:0}}
+</style>
+</head>
+<body>
+<section class="band top"><div class="wrap">
+  <h1>LatentRAG answers while the explicit control is still writing</h1>
+  <p class="lede">Recorded runs from our timing benchmark: Qwen3-0.6B models on one 8 GB GPU, one question at a time, through the same search server. Pick a question and press Play to watch each system think, search and answer at its measured speed.</p>
+  <div class="slots" aria-hidden="true"><i class="t"></i><i class="t"></i><i class="t"></i><i class="t"></i><i class="gap"></i><i class="q"></i><i class="q"></i><i class="q"></i><i class="q"></i><i class="q"></i><i class="q"></i><i class="q"></i><i class="q"></i><i class="q"></i><i class="q"></i><i class="q"></i><i class="q"></i><i class="q"></i><i class="q"></i><i class="q"></i><i class="q"></i></div>
+  <div class="figs" id="figs"></div>
+  <div class="picker" id="picker" role="group" aria-label="Questions"></div>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <p class="q" id="q"></p>
+  <div class="gold" id="gold"></div>
+  <div class="ctrl">
+    <button class="btn" id="play" type="button">Play</button>
+    <div class="seg" role="group" aria-label="Playback speed" id="speed">
+      <button type="button" data-k="1">Real time</button>
+      <button type="button" data-k="4" aria-pressed="true">4× slower</button>
+      <button type="button" data-k="10">10× slower</button>
+    </div>
+    <label class="tog"><input type="checkbox" id="dec" checked> Show the slots read back as text</label>
+    <div class="nav"><button type="button" id="prev" aria-label="Previous question">‹</button><button type="button" id="next" aria-label="Next question">›</button></div>
+  </div>
+  <div class="race" id="race"></div>
+  <div class="axis" id="axis"></div>
+  <div class="key">
+    <span><i style="background:var(--G)"></i>reading the prompt, writing the answer</span>
+    <span><i style="background:var(--T)"></i>thoughts (text, or 4 slots)</span>
+    <span><i style="background:var(--Q)"></i>queries (text, or 16 slots)</span>
+    <span><i style="background:var(--S)"></i>search (top 3 of 21M passages)</span>
+  </div>
+  <div class="note" id="note" hidden></div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+  <div class="cols">
+    <div><h2>LatentRAG <small>reasoning in slots</small></h2><div id="tL"></div></div>
+    <div><h2>Explicit control <small>same model and data, reasoning in text</small></h2><div id="tC"></div></div>
+  </div>
+  <p class="naive" id="naive"></p>
+</div></section>
+
+<section class="band foot"><div class="wrap" id="foot"></div></section>
+
+<script>
+{
+const DATA = /*REPLAY_DATA*/null;
+const S = DATA.summary, EX = DATA.examples;
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const ms = t => `${Math.round(t * 1000)} ms`;
+const sec = t => `${t.toFixed(2)} s`;
+const LANES = [["latent", "LatentRAG"], ["control", "Explicit control"], ["naive", "Naive RAG"]];
+const GROUP = {both: "both right", latent: "only LatentRAG right", control: "only the explicit control right"};
+const FILL = {prompt: "var(--G)", answer: "var(--G)", thought: "var(--T)", query: "var(--Q)", search: "var(--S)"};
+let cur = 0, slow = 4, t0 = 0, playing = false, e = Infinity, raf = 0;
+
+$("figs").innerHTML = [
+  [sec(S.s_latent), "per question for LatentRAG, vs " + sec(S.s_control) + " for the explicit control"],
+  [sec(S.tq_latent), "on thoughts and queries, vs " + sec(S.tq_control)],
+  [S.em_latent.toFixed(3), "exact match, vs " + S.em_control.toFixed(3) + " (explicit control) and " + S.em_naive.toFixed(3) + " (Naive RAG)"],
+].map(([b, s]) => `<div class="fig"><b>${esc(b)}</b><span>${esc(s)}</span></div>`).join("");
+
+$("picker").innerHTML = EX.map((x, i) => `<button class="chip" type="button" data-i="${i}" aria-pressed="false">${esc(x.question.length > 64 ? x.question.slice(0, 62) + "…" : x.question)}<small>${esc(x.dataset)} · ${esc(GROUP[x.group])}</small></button>`).join("");
+
+function starts(steps) { let a = 0; return steps.map(s => { const st = a; a += s.t; return st; }); }
+const squares = (n, cls) => Array.from({length: n}, () => `<i class="${cls}"></i>`).join("");
+
+function build() {
+  const x = EX[cur];
+  document.querySelectorAll(".chip").forEach((c, i) => c.setAttribute("aria-pressed", String(i === cur)));
+  document.querySelector(`.chip[data-i="${cur}"]`).scrollIntoView({block: "nearest", inline: "nearest"});
+  $("q").textContent = x.question;
+  $("gold").textContent = `${x.dataset} · correct answer: ${x.gold.join(" / ")}`;
+  const max = Math.ceil(Math.max(...LANES.map(([k]) => x[k].total)) * 4) / 4;
+  x._max = max;
+  $("race").innerHTML = LANES.map(([k, name]) => {
+    const r = x[k], st = starts(r.steps);
+    const segs = r.steps.map((s, j) => `<div class="sg" data-s="${st[j]}" data-t="${s.t}" style="left:${st[j] / max * 100}%;width:0;background:${FILL[s.kind]}${s.kind === "answer" ? ";box-shadow:inset 0 0 0 2px var(--ink)" : ""}"></div>`).join("");
+    const sub = k === "naive" ? "1 search, no reasoning" : `${r.searches} search${r.searches > 1 ? "es" : ""}`;
+    return `<div class="lane" data-k="${k}"><div class="who">${esc(name)}<small>${esc(sub)}</small></div><div class="track">${segs}</div><div class="clock">0.00 s</div><div class="fin"></div></div>`;
+  }).join("");
+  const narrow = innerWidth < 600, step = max > 1.5 ? (narrow ? 1 : 0.5) : (narrow ? 0.5 : 0.25), ticks = [];
+  for (let v = 0; v <= max + 1e-9; v += step) ticks.push(v);
+  $("axis").innerHTML = ticks.map(v => `<span style="left:${v / max * 100}%">${v === 0 ? "0 s" : v.toFixed(2) + " s"}</span>`).join("");
+  $("note").hidden = !x.note; $("note").textContent = x.note || "";
+  $("tL").innerHTML = transcript(x.latent, true, x.decode_s);
+  $("tC").innerHTML = transcript(x.control, false);
+  const n = x.naive;
+  $("naive").innerHTML = `<b>Naive RAG</b> searched once with the question (${ms(n.steps[0].t)}) and answered “${esc(n.answer)}” in ${sec(n.total)} <span class="badge ${n.correct ? "ok" : "bad"}">${n.correct ? "correct" : "wrong"}</span>`;
+  decoded();
+}
+
+function transcript(r, latent, decodeS) {
+  const st = starts(r.steps);
+  const rows = r.steps.map((s, j) => {
+    if (s.kind === "prompt") return "";
+    let body = "";
+    if (s.kind === "thought") body = latent
+      ? `<div class="sq">${squares(4, "t")}<span>4 thought slots</span></div><span class="dec">${s.text ? "read back as text: " + esc(s.text) : ""}</span>`
+      : `<div class="say" data-type="${esc(s.text || "")}"></div>`;
+    else if (s.kind === "query") body = latent
+      ? `<div class="sq">${squares(16, "q")}<span>16 query slots, one search vector</span></div><span class="dec">${s.text ? "read back as text: " + esc(s.text) : ""}</span>`
+      : `<div class="say" data-type="${esc(s.text || "")}"></div>`;
+    else if (s.kind === "search") body = `<ol class="ps">${s.passages.map(p => `<li><b>${esc(p.title)}</b> <span>${esc(p.text.slice(0, 110))}…</span></li>`).join("")}</ol>`;
+    else if (s.kind === "answer") body = `<div class="ans">${esc(s.text)} <span class="badge ${r.correct ? "ok" : "bad"}">${r.correct ? "correct" : "wrong"}</span></div>`;
+    const label = {thought: "Thought", query: "Query", search: "Search", answer: "Answer"}[s.kind];
+    const how = s.kind === "search" ? "top 3 in" : latent && s.kind !== "answer" ? "one pass," : "written in";
+    return `<div class="step" data-s="${st[j]}" data-t="${s.t}"><div class="meta"><i class="k" style="background:${FILL[s.kind]}"></i><b>${label}</b> · ${how} ${ms(s.t)}</div>${body}</div>`;
+  }).join("");
+  const tail = latent && decodeS ? `<p class="meta" style="margin-top:8px">Read-back texts are approximate and shown for this display only: they can disagree with what the model actually retrieved or answered. Reading the slots back as text took ${sec(decodeS)} after the answer and is not part of the race.</p>` : "";
+  return rows + tail;
+}
+
+function decoded() { document.querySelectorAll(".dec").forEach(d => d.hidden = !$("dec").checked || !d.textContent); }
+
+function render() {
+  const x = EX[cur];
+  document.querySelectorAll(".lane").forEach(l => {
+    const r = x[l.dataset.k];
+    l.querySelectorAll(".sg").forEach(g => {
+      const s = +g.dataset.s, t = +g.dataset.t;
+      g.style.width = `${Math.max(0, Math.min(e - s, t)) / x._max * 100}%`;
+    });
+    const done = e >= r.total;
+    l.querySelector(".clock").textContent = sec(Math.min(e, r.total));
+    l.querySelector(".fin").innerHTML = done ? `<span>${esc(r.answer)}</span> <span class="badge ${r.correct ? "ok" : "bad"}">${r.correct ? "correct" : "wrong"}</span>` : "";
+  });
+  document.querySelectorAll(".step").forEach(el => {
+    const s = +el.dataset.s, t = +el.dataset.t;
+    el.classList.toggle("on", e >= s);
+    const say = el.querySelector(".say");
+    if (say) { const full = say.dataset.type, f = Math.max(0, Math.min(1, (e - s) / t)); say.textContent = f >= 1 ? full : full.slice(0, Math.ceil(full.length * f)); }
+  });
+}
+
+function tick(now) {
+  e = (now - t0) / 1000 / slow;
+  const x = EX[cur], end = Math.max(...LANES.map(([k]) => x[k].total));
+  if (e >= end) { e = end + 1e-6; playing = false; $("play").textContent = "Replay"; }
+  render();
+  if (playing) raf = requestAnimationFrame(tick);
+}
+function play() {
+  cancelAnimationFrame(raf);
+  playing = true; t0 = performance.now(); e = 0; $("play").textContent = "Playing…"; raf = requestAnimationFrame(tick);
+}
+function show(i) { cancelAnimationFrame(raf); playing = false; cur = (i + EX.length) % EX.length; build(); e = Infinity; render(); $("play").textContent = "Play"; }
+
+$("picker").addEventListener("click", ev => { const c = ev.target.closest(".chip"); if (c) show(+c.dataset.i); });
+$("play").addEventListener("click", play);
+$("prev").addEventListener("click", () => show(cur - 1));
+$("next").addEventListener("click", () => show(cur + 1));
+$("dec").addEventListener("change", decoded);
+let wide = innerWidth >= 600;
+addEventListener("resize", () => { if ((innerWidth >= 600) !== wide) { wide = innerWidth >= 600; const keep = e; build(); e = keep; render(); } });
+$("speed").addEventListener("click", ev => {
+  const b = ev.target.closest("button"); if (!b) return;
+  slow = +b.dataset.k;
+  $("speed").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+});
+document.addEventListener("keydown", ev => {
+  if (ev.target.closest("input,textarea")) return;
+  if (ev.key === "ArrowRight") { show(cur + 1); ev.preventDefault(); }
+  else if (ev.key === "ArrowLeft") { show(cur - 1); ev.preventDefault(); }
+  else if (ev.key === " " && !ev.target.closest("button")) { play(); ev.preventDefault(); }
+});
+
+$("foot").innerHTML = `<p>Times are the measured stage times of each recorded run (the sum of its prompt, thought, query, search and answer steps). Across the full timing benchmark of 700 questions, LatentRAG averaged ${sec(S.s_latent)} per question and the explicit control ${sec(S.s_control)}; on the full evaluation of about 6,125 questions, LatentRAG reached ${S.em_latent.toFixed(3)} exact match against ${S.em_control.toFixed(3)} for the explicit control, ${S.em_naive.toFixed(3)} for Naive RAG and ${S.em_teacher.toFixed(3)} for the 7B teacher. These ${EX.length} questions were picked to show both systems' wins and losses; they are not a random sample.</p>`;
+
+show(0);
+}
+</script>
+</body>
+</html>
